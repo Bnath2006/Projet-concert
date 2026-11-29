@@ -1,0 +1,62 @@
+scope: concert-postgres
+namespace: /service/
+name: postgres-node
+
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: postgres:8008
+
+etcd3:
+  hosts:
+    - etcd-1:2379
+    - etcd-2:2379
+    - etcd-3:2379
+
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    maximum_lag_on_failover: 1048576
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - host all all 0.0.0.0/0 scram-sha-256
+    - host replication all 0.0.0.0/0 scram-sha-256
+  post_bootstrap: /usr/local/bin/patroni-post-bootstrap.sh
+
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: postgres:5432
+  data_dir: /var/lib/postgresql/data
+  bin_dir: /usr/lib/postgresql/17/bin
+  pg_hba:
+    - local all all trust
+    - host all all 127.0.0.1/32 trust
+    - host all all ::1/128 trust
+    - local replication all trust
+    - host replication all 127.0.0.1/32 trust
+    - host replication all ::1/128 trust
+    - host all all 0.0.0.0/0 scram-sha-256
+    - host replication all 0.0.0.0/0 scram-sha-256
+  authentication:
+    superuser:
+      username: postgres
+      password: postgres
+    replication:
+      username: postgres
+      password: postgres
+    rewind:
+      username: postgres
+      password: postgres
+  parameters:
+    hot_standby: "on"
+    max_replication_slots: 10
+    max_wal_senders: 10
+    wal_keep_size: 128MB
+    wal_level: replica
+    wal_log_hints: "on"

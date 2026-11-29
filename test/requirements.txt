@@ -1,0 +1,5 @@
+-r ../api/requirements.txt
+pytest
+redis
+fpdf2
+tzdata

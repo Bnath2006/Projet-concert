@@ -1,0 +1,7 @@
+fastapi
+grpcio
+grpcio-tools
+asyncpg
+uvicorn[standard]
+boto3
+PyJWT>=2.8,<3

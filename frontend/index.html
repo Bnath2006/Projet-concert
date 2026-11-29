@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f5f0">
+    <meta name="description" content="Découvrez les concerts et réservez vos billets avec Encore.">
+    <title>Encore — Billetterie de concerts</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#/" aria-label="Encore, accueil">
+        <span class="brand-mark">e.</span><span>encore</span>
+      </a>
+      <nav class="main-nav" aria-label="Navigation principale">
+        <a href="#/">Concerts</a>
+        <a href="#/panier">Panier <span id="cart-count" class="cart-count">0</span></a>
+        <a id="account-link" class="account-link" href="#/connexion">Se connecter</a>
+      </nav>
+    </header>
+    <main id="app" tabindex="-1">
+      <div class="loading" role="status">Chargement…</div>
+    </main>
+    <footer class="site-footer">
+      <a class="brand footer-brand" href="#/"><span class="brand-mark">e.</span><span>encore</span></a>
+      <p>Les bons moments se vivent en live.</p>
+      <span>Billetterie de concerts</span>
+    </footer>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
