@@ -41,6 +41,15 @@ Pour un seul fichier :
 python -m pytest -vv test/test_leader_unit.py
 ```
 
+Le test Redis Sentinel arrête temporairement le primaire. Il est opt-in et doit être lancé dans un environnement de test :
+
+```powershell
+$env:RUN_REDIS_FAILOVER_TEST = "1"
+python -m pytest -vv test/test_redis_failover.py
+```
+
+Il restaure le nom du concert utilisé pour prouver le hit cache et redémarre l'ancien primaire à la fin du test.
+
 ### 3.2 Fichiers de test
 
 | Fichier | Comportements couverts |
@@ -50,6 +59,7 @@ python -m pytest -vv test/test_leader_unit.py
 | `test/test_tcp_unit.py` | Validation des messages TCP/JSON, ping, pull et signalement de fin de job. |
 | `test/test_tcp_e2e.py` | Échange sur une socket TCP locale et refus d'un pull par un dispatcher passif. Le cluster Docker complet n'est pas démarré. |
 | `test/test_sentinel_client.py` | Création du client Redis à partir de plusieurs adresses Sentinel et rejet des adresses mal formées. |
+| `test/test_redis_failover.py` | Test Docker Compose opt-in : après promotion Sentinel, l'API relit un concert depuis le cache répliqué et le dispatcher accepte toujours des jobs. |
 | `test/test_database_retry.py` | Réessais des lectures et de l'acquisition de connexion côté API, absence de rejeu automatique d'une écriture, reprise du client worker. |
 | `test/test_recovery.py` | Recherche des commandes payées sans PDF, traitement par lots, réaction à l'indisponibilité du dispatcher. |
 | `test/test_storage.py` | Initialisation du client S3, création du bucket, dépôt d'un PDF et gestion de certaines erreurs S3. |
