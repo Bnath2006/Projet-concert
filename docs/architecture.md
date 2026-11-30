@@ -14,14 +14,14 @@ Cette architecture sépare le traitement synchrone des requêtes utilisateurs du
 |---|---|---|
 | `frontend` | Interface présentée au navigateur | HTML, CSS, JavaScript servis par Nginx ; 2 réplicas configurés |
 | `frontend-nlb` | Point d'entrée HTTP et équilibrage vers le frontend | Nginx, port hôte `8080` par défaut |
-| `api` | Authentification, événements, billets et commandes | FastAPI/Uvicorn ; 2 réplicas configurés |
+| `api` | Authentification, événements, billets et commandes | FastAPI/Uvicorn ; 2 réplicas configurés ; cache partagé via Redis Sentinel |
 | `api-nlb` | Répartition des requêtes vers l'API | Nginx, réseau interne |
 | `postgres-router` | Dirige les connexions SQL vers le primaire Patroni | HAProxy en mode TCP, port `5432` |
 | `postgres` et `postgres-replica` | Stockage relationnel et réplication | PostgreSQL 17 piloté par Patroni |
 | `etcd-1`, `etcd-2`, `etcd-3` | DCS utilisé par Patroni | Cluster etcd à 3 membres |
 | `dispatcher-a`, `dispatcher-b` | Admission, suivi et distribution des tâches | Python, gRPC et TCP ; élection actif/passif |
 | `nlb-dispatcher` | Point de passage vers le dispatcher actif | Nginx `stream`, ports internes `50051` et `50052` |
-| `redis-primary`, réplicas, Sentinels | Persistance de la file et détection du primaire Redis | Redis 7, deux réplicas et trois Sentinels |
+| `redis-primary`, réplicas, Sentinels | File de jobs, cache API partagé et découverte du primaire | Redis 7, deux réplicas et trois Sentinels |
 | `worker` | Génération des PDF | Python ; 3 réplicas configurés |
 | `rustfs-node1` à `rustfs-node4` | Stockage distribué des fichiers | Quatre processus RustFS et volumes distincts |
 | `rustfs` | Point d'accès S3 pour l'API et les workers | Nginx devant les nœuds RustFS |
@@ -40,6 +40,10 @@ flowchart TB
     AN --> A2[API FastAPI 2]
     A1 --> PR[postgres-router]
     A2 --> PR
+    A1 -->|découverte du primaire| S[Redis Sentinel : 3 membres]
+    A2 -->|découverte du primaire| S
+    A1 -->|lecture / écriture du cache| R[Redis primaire + réplicas]
+    A2 -->|lecture / écriture du cache| R
     PR --> P1[PostgreSQL / Patroni]
     PR --> P2[PostgreSQL replica / Patroni]
     P1 <-->|réplication WAL| P2
@@ -49,9 +53,9 @@ flowchart TB
     A2 --> DN
     DN --> D1[dispatcher-a]
     DN --> D2[dispatcher-b]
-    D1 --> R[Redis primaire + réplicas]
+    D1 --> R
     D2 --> R
-    R --- S[Redis Sentinel : 3 membres]
+    S -->|surveillance et bascule| R
     W1[worker 1] --> DN
     W2[worker 2] --> DN
     W3[worker 3] --> DN
@@ -84,7 +88,7 @@ Le schéma représente les relations logiques. Il ne signifie pas que chaque ser
 2. Le frontend appelle les routes `/api/`.
 3. Nginx dans chaque conteneur frontend transmet ces requêtes à `api-nlb`.
 4. `api-nlb` distribue les requêtes vers les instances FastAPI.
-5. L'API lit les événements et les billets dans PostgreSQL via `postgres-router`.
+5. Pour les événements et les billets, l'API consulte le cache Redis partagé, dont le primaire est découvert via Sentinel. En cas d'absence ou d'indisponibilité du cache, elle lit PostgreSQL via `postgres-router` et met en cache le résultat.
 
 Les routes principales sont regroupées sous `/events`, `/tickets`, `/users` et `/orders`. L'application utilise une navigation côté client fondée sur les fragments d'URL.
 
@@ -152,7 +156,7 @@ Les ports des bases, du stockage et de la supervision ne sont pas tous publiés 
 | `api-net` | Interne (`internal: true`) | `api-nlb`, `api` | Échanges entre le NLB API et les instances de l'API |
 | `backend-net` | Interne (`internal: true`) | `api`, `worker`, `nlb-dispatcher`, `dispatcher-a`, `dispatcher-b`, `postgres-router`, `rustfs` (proxy), `rustfs-legacy` | Échanges applicatifs backend (jobs, base, stockage) |
 | `postgres-ha-network` | Bridge | `postgres`, `postgres-replica`, `etcd-1` à `etcd-3`, `postgres-router`, `prometheus` | Réplication et coordination de la base, collecte des métriques |
-| `redis-network` | Bridge (sous-réseau `10.77.0.0/24`) | `redis-primary`, `redis-replica-1`, `redis-replica-2`, `redis-sentinel-1` à `3`, `dispatcher-a`, `dispatcher-b`, `dispatcher-metrics` | File de jobs et élection du dispatcher |
+| `redis-network` | Bridge (sous-réseau `10.77.0.0/24`) | `redis-primary`, `redis-replica-1`, `redis-replica-2`, `redis-sentinel-1` à `3`, `dispatcher-a`, `dispatcher-b`, `dispatcher-metrics`, `api` | File de jobs, élection du dispatcher et cache partagé des API |
 | `rustfs-network` | Bridge | `rustfs` (proxy), `rustfs-node1` à `rustfs-node4` | Réseau du stockage objet |
 | `monitoring-network` | Bridge | `prometheus`, `grafana`, `cadvisor`, `dispatcher-metrics` | Collecte et consultation des métriques |
 
@@ -173,6 +177,7 @@ Le cloisonnement est logique et repose sur les réseaux Docker. Il ne remplace p
 
 - `docker-compose.yaml` : services, réseaux, volumes, dépendances et contrôles de santé.
 - `api/main.py` et `api/routes/` : démarrage de l'API et routes REST.
+- `api/cache.py` : client Redis Sentinel, sérialisation JSON, expiration et invalidation du cache partagé.
 - `dispatcher/src/` et `dispatcher/proto/dispatcher.proto` : élection, file de jobs et protocoles.
 - `worker/` : récupération des commandes, génération et dépôt des PDF.
 - `postgres/patroni/` et `postgres/haproxy/` : PostgreSQL, Patroni et routage du primaire.

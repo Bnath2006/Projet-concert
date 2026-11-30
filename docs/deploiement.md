@@ -62,6 +62,10 @@ Ne pas ajouter `.env` au dépôt. Le fichier doit rester accessible au processus
 
 `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `RUSTFS_SECRET_KEY` et `GRAFANA_ADMIN_PASSWORD` sont exigés par les services qui en dépendent.
 
+Les deux instances FastAPI utilisent le cache Redis partagé via les Sentinels `redis-sentinel-1:26379`, `redis-sentinel-2:26379` et `redis-sentinel-3:26379`, avec le groupe `concert-master`. Compose transmet `REDIS_SENTINELS`, `REDIS_MASTER_NAME` et `REDIS_PASSWORD` aux API et les connecte à `redis-network`. Les deux premières valeurs sont définies dans Compose ; seul le mot de passe doit être fourni dans `.env`.
+
+Le TTL est de 60 secondes pour les événements et de 5 secondes pour les billets. Si Redis est indisponible, les requêtes continuent depuis PostgreSQL.
+
 ## 5. Validation et démarrage
 
 Avant de créer les conteneurs, vérifier que le fichier Compose est valide et que toutes les variables obligatoires sont présentes :

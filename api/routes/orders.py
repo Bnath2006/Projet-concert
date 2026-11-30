@@ -9,14 +9,20 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from botocore.exceptions import BotoCoreError, ClientError
+from cache import RedisCache
 from database import retry_database_operation
 from routes.auth import AuthenticatedUser, get_current_user, require_admin
-from routes.common import get_dispatcher
+from routes.common import (
+    MAX_POSTGRES_BIGINT,
+    get_cache,
+    get_db,
+    get_dispatcher,
+    get_pagination,
+)
 from storage import get_pdf
 
 
 import dispatcher_pb2
-from routes.common import MAX_POSTGRES_BIGINT, get_db, get_pagination
 
 
 logger = logging.getLogger(__name__)
@@ -313,6 +319,7 @@ async def create_order(
     body: OrderCreate,
     current_user: AuthenticatedUser = Depends(get_current_user),
     db: asyncpg.Pool = Depends(get_db),
+    cache: RedisCache = Depends(get_cache),
 ):
     user_id = current_user.id
     items = body.items
@@ -325,7 +332,7 @@ async def create_order(
         )
 
     request_id = uuid4()
-    return await retry_database_operation(
+    order = await retry_database_operation(
         lambda: _create_order_once(
             db,
             user_id,
@@ -334,6 +341,8 @@ async def create_order(
             request_id,
         )
     )
+    await cache.invalidate_prefix("tickets:")
+    return order
 
 
 @router.post("/{id}/pay")

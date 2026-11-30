@@ -369,6 +369,9 @@ services:
       PGUSER: ${POSTGRES_USER:-concert}
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      REDIS_SENTINELS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      REDIS_MASTER_NAME: concert-master
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
       DISPATCHER_ADDR: nlb-dispatcher:50051
       RUSTFS_ENDPOINT: http://rustfs:9000
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-concertadmin}
@@ -395,6 +398,7 @@ services:
     networks:
       - api-net
       - backend-net
+      - redis-network
 
   api-nlb:
     image: nginx:1.27-alpine

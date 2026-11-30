@@ -7,6 +7,7 @@ import grpc
 from fastapi import FastAPI
 
 import dispatcher_pb2_grpc
+from cache import create_cache
 from database import apply_migration, create_retrying_pool
 from routes.auth import get_jwt_secret
 from routes import events, orders, tickets, users
@@ -28,6 +29,8 @@ async def lifespan(app: FastAPI):
     )
     migration_path = Path(__file__).parent / "migrations" / "004_api_request_keys.sql"
     await apply_migration(app.state.db, migration_path.read_text(encoding="utf-8"))
+    app.state.cache = create_cache()
+    await app.state.cache.ping()
     dispatcher_channel = grpc.aio.insecure_channel(
         os.getenv("DISPATCHER_ADDR", "nlb-dispatcher:50051")
     )
@@ -47,6 +50,7 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
         await dispatcher_channel.close()
+        await app.state.cache.close()
         await app.state.db.close()
 
 

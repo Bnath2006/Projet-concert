@@ -64,6 +64,10 @@ Le worker réessaie également les erreurs de connexion PostgreSQL transitoires.
 
 Le service Redis comprend un primaire, deux réplicas et trois Sentinels. Les nœuds de données utilisent AOF (`appendonly yes`) et les réplicas sont configurés pour suivre le primaire. Sentinel surveille le groupe `concert-master`.
 
+Les deux instances FastAPI accèdent au même cache via Sentinel et `redis-network`; elles ne conservent pas de cache local. Le client Sentinel redécouvre le primaire lors d'une bascule.
+
+Les listes et détails d'événements expirent après 60 secondes, ceux des billets après 5 secondes. La création ou la modification d'un événement invalide les clés d'événements, et la création d'une commande invalide les clés de billets. Si Redis ne répond pas, l'API journalise l'erreur et sert la requête depuis PostgreSQL. Une invalidation manquée peut toutefois laisser une ancienne entrée jusqu'à son expiration.
+
 Les paramètres configurés sont notamment :
 
 - quorum Sentinel : 2 ;

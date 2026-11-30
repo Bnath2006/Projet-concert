@@ -1,5 +1,7 @@
 from fastapi import Request
 
+from cache import RedisCache
+
 MAX_POSTGRES_BIGINT = 9223372036854775807
 
 
@@ -18,3 +20,7 @@ def get_pagination(page: int | None = None, limit: int | None = None):
 
 async def get_dispatcher(request: Request):
     return request.app.state.dispatcher
+
+
+async def get_cache(request: Request) -> RedisCache:
+    return request.app.state.cache

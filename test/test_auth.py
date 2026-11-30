@@ -9,8 +9,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
 from routes import auth
-from routes.common import get_db
-from routes import events, orders, users
+from routes.common import get_cache, get_db
+from routes import events, orders, tickets, users
 
 
 class AsyncContext:
@@ -22,6 +22,30 @@ class AsyncContext:
 
     async def __aexit__(self, *_args):
         return False
+
+
+class FakeCache:
+    def __init__(self):
+        self.values = {}
+        self.invalidated_keys = []
+        self.invalidated_prefixes = []
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def set(self, key, value, _ttl_seconds):
+        self.values[key] = value
+
+    async def invalidate(self, *keys):
+        self.invalidated_keys.extend(keys)
+        for key in keys:
+            self.values.pop(key, None)
+
+    async def invalidate_prefix(self, prefix):
+        self.invalidated_prefixes.append(prefix)
+        for key in list(self.values):
+            if key.startswith(prefix):
+                del self.values[key]
 
 
 class FakeConnection:
@@ -64,6 +88,7 @@ class FakeDatabase:
         self.created_user_id = None
         self.last_fetch_args = None
         self.registered_user = None
+        self.cache = FakeCache()
 
     def acquire(self):
         return AsyncContext(FakeConnection(self))
@@ -104,6 +129,16 @@ class FakeDatabase:
                 "status": args[4],
                 "created_at": None,
             }
+        if "UPDATE events" in query:
+            return {
+                "id": args[5],
+                "name": args[0],
+                "description": args[1],
+                "location": args[2],
+                "event_date": args[3],
+                "status": args[4],
+                "created_at": None,
+            }
         if "FROM commandes" in query:
             return {
                 "id": args[0],
@@ -124,9 +159,11 @@ def build_client(monkeypatch):
     db = FakeDatabase()
     app = FastAPI()
     app.include_router(events.router, prefix="/events")
+    app.include_router(tickets.router, prefix="/tickets")
     app.include_router(orders.router, prefix="/orders")
     app.include_router(users.router, prefix="/users")
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_cache] = lambda: db.cache
     return app, db
 
 
@@ -203,7 +240,7 @@ def test_users_list_requires_admin(monkeypatch, user_id, role, status):
 
 
 def test_admin_only_order_list_and_event_writes(monkeypatch):
-    app, _ = build_client(monkeypatch)
+    app, db = build_client(monkeypatch)
     user_headers = {"Authorization": f"Bearer {token(10, 'user')}"}
     admin_headers = {"Authorization": f"Bearer {token(99, 'admin')}"}
     try:
@@ -223,9 +260,29 @@ def test_admin_only_order_list_and_event_writes(monkeypatch):
         assert asyncio.run(
             asgi_request(app, "POST", "/events/", headers=user_headers, body=payload)
         )[0] == 403
-        assert asyncio.run(
+        created_event = asyncio.run(
             asgi_request(app, "POST", "/events/", headers=admin_headers, body=payload)
-        )[0] == 201
+        )
+        assert created_event[0] == 201
+        assert "events:list:" in db.cache.invalidated_prefixes
+
+        updated_event = asyncio.run(
+            asgi_request(
+                app,
+                "PUT",
+                "/events/5",
+                headers=admin_headers,
+                body={
+                    **payload,
+                    "description": None,
+                    "location": None,
+                    "status": "published",
+                },
+            )
+        )
+        assert updated_event[0] == 200
+        assert "events:detail:5" in db.cache.invalidated_keys
+        assert db.cache.invalidated_prefixes.count("events:list:") == 2
     finally:
         app.dependency_overrides.clear()
 
@@ -246,6 +303,7 @@ def test_order_creation_uses_authenticated_user_not_request_user_id(monkeypatch)
         assert status == 201
         assert response["user_id"] == 10
         assert db.created_user_id == 10
+        assert "tickets:" in db.cache.invalidated_prefixes
     finally:
         app.dependency_overrides.clear()
 

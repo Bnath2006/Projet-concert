@@ -5,3 +5,4 @@ asyncpg
 uvicorn[standard]
 boto3
 PyJWT>=2.8,<3
+redis>=5,<9

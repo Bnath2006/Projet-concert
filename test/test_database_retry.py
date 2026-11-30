@@ -36,6 +36,11 @@ class FakePool:
         return None
 
 
+class FakeCache:
+    async def invalidate_prefix(self, prefix):
+        assert prefix == "tickets:"
+
+
 def test_api_retries_read_queries_after_a_connection_reset(monkeypatch):
     async def no_sleep(_delay):
         return None
@@ -132,6 +137,7 @@ def test_order_retry_reuses_one_request_key_after_a_connection_reset(monkeypatch
             ),
             current_user=AuthenticatedUser(id=10, role="user"),
             db=object(),
+            cache=FakeCache(),
         )
     )
 

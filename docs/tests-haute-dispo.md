@@ -25,7 +25,7 @@ Le script `test/test_HA.py` exige l'option `--execute` pour autoriser les arrêt
 Depuis la racine du dépôt :
 
 ```bash
-python -m pip install -r test/requirements.txt -r worker/requirements.txt
+python -m pip install -r test/requirements.txt
 python -m pytest -q test/
 ```
 
@@ -55,6 +55,7 @@ python -m pytest -vv test/test_leader_unit.py
 | `test/test_storage.py` | Initialisation du client S3, création du bucket, dépôt d'un PDF et gestion de certaines erreurs S3. |
 | `test/test_order_ticket.py` | Accès au PDF et consultation du statut de génération d'un billet. |
 | `test/test_auth.py` | Inscription, connexion, JWT, autorisations et routes protégées. |
+| `test/test_cache.py` | Configuration Sentinel, sérialisation JSON, expiration, invalidation, repli PostgreSQL et lecture cache des événements et billets. |
 | `test/test_metrics_exporter.py` | Calcul et exposition de la métrique de file d'attente. |
 | `test/test_HA.py` | Scénarios de bascule Docker Compose (voir section 4), exécutés uniquement avec `--execute`. |
 
@@ -151,7 +152,7 @@ Le script affiche `PASS` ou `FAIL` pour chaque scénario, puis un résumé avec 
 | Champ | Valeur |
 |---|---|
 | Commande | `python -m pytest -q test/` |
-| Résultat (tests réussis, échoués, ignorés) | 59, 0, 0 |
+| Résultat (tests réussis, échoués, ignorés) | 64, 0, 2 (intégrations non activées dans cette validation) |
 
 Pour pouvoir passer tout les tests, il faut executer :
 - $env:RUN_REDIS_FAILOVER_TEST = "1"
