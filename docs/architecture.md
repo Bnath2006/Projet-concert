@@ -16,7 +16,7 @@ Cette architecture sépare le traitement synchrone des requêtes utilisateurs du
 | `frontend-nlb` | Point d'entrée HTTP et équilibrage vers le frontend | Nginx, port hôte `8080` par défaut |
 | `api` | Authentification, événements, billets et commandes | FastAPI/Uvicorn ; 2 réplicas configurés |
 | `api-nlb` | Répartition des requêtes vers l'API | Nginx, réseau interne |
-| `postgres-router` | Dirige les connexions SQL vers le primaire Patroni | Nginx en mode `stream`, port `5432` |
+| `postgres-router` | Dirige les connexions SQL vers le primaire Patroni | HAProxy en mode TCP, port `5432` |
 | `postgres` et `postgres-replica` | Stockage relationnel et réplication | PostgreSQL 17 piloté par Patroni |
 | `etcd-1`, `etcd-2`, `etcd-3` | DCS utilisé par Patroni | Cluster etcd à 3 membres |
 | `dispatcher-a`, `dispatcher-b` | Admission, suivi et distribution des tâches | Python, gRPC et TCP ; élection actif/passif |
@@ -172,7 +172,7 @@ Le cloisonnement est logique et repose sur les réseaux Docker. Il ne remplace p
 - `api/main.py` et `api/routes/` : démarrage de l'API et routes REST.
 - `dispatcher/src/` et `dispatcher/proto/dispatcher.proto` : élection, file de jobs et protocoles.
 - `worker/` : récupération des commandes, génération et dépôt des PDF.
-- `postgres/patroni/` et `postgres/router/` : PostgreSQL, Patroni et routage du primaire.
+- `postgres/patroni/` et `postgres/haproxy/` : PostgreSQL, Patroni et routage du primaire.
 - `redis/sentinel-entrypoint.sh` : configuration des Sentinels.
 - `rustfs/nginx.conf` : répartition des requêtes S3.
 - `monitoring/` : collecte Prometheus et tableaux de bord Grafana.

@@ -52,7 +52,7 @@ La configuration ne déclare pas de `synchronous_mode` Patroni. La réplication 
 
 ### 4.3 Routage vers le primaire
 
-`postgres-router` interroge périodiquement les API REST Patroni sur les deux nœuds, en testant le chemin `/primary`. Lorsqu'il détecte un changement, il régénère sa configuration Nginx `stream`, la valide et recharge Nginx. Les applications se connectent toujours au nom `postgres-router`, et non à l'adresse d'un nœud particulier.
+`postgres-router` (HAProxy, mode TCP) interroge périodiquement les API REST Patroni sur les deux nœuds, en testant le chemin `/primary` (`inter 2s`, `fall 3`, `rise 2`). Seul le nœud qui répond 200 reçoit le trafic ; lorsque le leader change, les sessions vers l'ancien nœud sont coupées (`on-marked-down shutdown-sessions`), sans régénération de configuration ni rechargement. Les applications se connectent toujours au nom `postgres-router`, et non à l'adresse d'un nœud particulier.
 
 ### 4.4 Reprise des connexions applicatives
 

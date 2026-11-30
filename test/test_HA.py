@@ -399,8 +399,8 @@ def test_postgres():
             timeout=90,
         )
 
-        # /primary répond 200 avant que le routeur nginx ait rechargé sa
-        # config (il sonde toutes les ~2 s) : on réessaie jusqu'à ce que
+        # /primary répond 200 avant que HAProxy ait validé le nouveau
+        # leader (inter 2s, rise 2 : ~4 s) : on réessaie jusqu'à ce que
         # les connexions passent réellement par le routeur.
         for client in ("api", "worker"):
             wait_until(

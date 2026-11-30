@@ -51,7 +51,7 @@ Cette distinction évite de confondre la duplication des processus et la duplica
 
 Deux répertoires de données indépendants sont montés dans deux volumes Docker : `postgres_data` et `postgres_replica_data`. Patroni coordonne les rôles primaire et réplica. Le réplica reçoit les WAL du primaire et peut être promu selon l'état du cluster et du DCS.
 
-Le routeur `postgres-router` surveille le endpoint Patroni `/primary` des deux nœuds et met à jour son upstream Nginx lorsque le primaire change. Les applications conservent une adresse de connexion stable.
+Le routeur `postgres-router` surveille le endpoint Patroni `/primary` des deux nœuds et route automatiquement le trafic vers le nouveau primaire (HAProxy) lorsque celui-ci change. Les applications conservent une adresse de connexion stable.
 
 La réplication est configurée en mode WAL (`wal_level: replica`, `hot_standby: on`). Aucun mode synchrone Patroni n'est activé explicitement dans le fichier de configuration consulté. Par conséquent :
 

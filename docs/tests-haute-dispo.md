@@ -138,7 +138,7 @@ Pour chaque scénario, relever l'heure de début, l'heure de retour au service, 
    ```
 8. Vérifier son réintégration au cluster et son rôle final.
 
-**Résultat attendu :** Patroni promeut un membre éligible, `postgres-router` met à jour sa route et les nouvelles connexions applicatives atteignent le primaire. Les connexions déjà ouvertes peuvent échouer au moment de la bascule. En raison de la réplication asynchrone, vérifier les dernières écritures et ne pas supposer un RPO nul.
+**Résultat attendu :** Patroni promeut un membre éligible, `postgres-router` bascule vers le nouveau leader et les nouvelles connexions applicatives atteignent le primaire. Les connexions déjà ouvertes peuvent échouer au moment de la bascule. En raison de la réplication asynchrone, vérifier les dernières écritures et ne pas supposer un RPO nul.
 
 ### Test 4 — Perte d'un membre etcd
 
