@@ -1,5 +1,4 @@
 -r ../api/requirements.txt
+-r ../dispatcher/requirements.txt
+-r ../worker/requirements.txt
 pytest
-redis
-fpdf2
-tzdata

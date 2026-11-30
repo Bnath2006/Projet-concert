@@ -31,6 +31,8 @@ class FakeDispatcher:
         if request.order_id in self.failing_order_ids:
             raise grpc.aio.AioRpcError(
                 self.failure_code,
+                initial_metadata=(),
+                trailing_metadata=(),
                 details="dispatcher unavailable",
             )
         return None

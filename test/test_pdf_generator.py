@@ -1,0 +1,58 @@
+from datetime import datetime, timezone
+import re
+import zlib
+
+from pdf_generator import generate_pdf
+
+
+def _pdf_content(pdf: bytes) -> bytes:
+    content = bytearray()
+    for stream in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", pdf, re.DOTALL):
+        try:
+            content.extend(zlib.decompress(stream))
+        except zlib.error:
+            content.extend(stream)
+    return bytes(content)
+
+
+def test_generated_pdf_starts_with_order_summary_and_keeps_each_ticket():
+    pdf = generate_pdf(
+        {
+            "id": 42,
+            "lines": [
+                {
+                    "line_id": 1,
+                    "quantity": 2,
+                    "unit_price": 20.0,
+                    "ticket_name": "Standard",
+                    "event_name": "Concert A",
+                    "location": "Paris",
+                    "event_date": datetime(2030, 1, 1, tzinfo=timezone.utc),
+                },
+                {
+                    "line_id": 2,
+                    "quantity": 1,
+                    "unit_price": 30.0,
+                    "ticket_name": "VIP",
+                    "event_name": "Concert B",
+                    "location": "Lyon",
+                    "event_date": datetime(2030, 2, 1, tzinfo=timezone.utc),
+                },
+            ],
+        }
+    )
+    content = _pdf_content(pdf)
+
+    assert re.search(rb"/Count\s+4\b", pdf)
+    assert b"R\xe9capitulatif de la commande" in content
+    assert b"42" in content
+    assert b"Nombre de billets : 3" in content
+    assert b"Montant total : 70.00 EUR" in content
+    assert b"Concert A" in content
+    assert b"Concert B" in content
+    assert content.index(b"R\xe9capitulatif de la commande") < content.index(
+        b"42-1-1"
+    )
+    assert b"42-1-1" in content
+    assert b"42-1-2" in content
+    assert b"42-2-1" in content

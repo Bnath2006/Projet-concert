@@ -146,6 +146,4 @@ Les tests unitaires ne remplacent pas les essais de bascule sur une infrastructu
 - L'environnement Docker Compose fourni est principalement un déploiement sur un hôte. Multiplier les conteneurs sur ce même hôte ne protège pas contre la panne de la machine ou de son stockage.
 - Prévoir des sauvegardes testées de PostgreSQL et des objets RustFS avant une utilisation avec des données importantes.
 
-## Licence
 
-Aucun fichier de licence n'est présent dans le dépôt. Les conditions de réutilisation doivent donc être précisées par les auteurs du projet.

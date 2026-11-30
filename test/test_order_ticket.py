@@ -48,6 +48,8 @@ class MissingJobDispatcher:
         assert timeout == 3
         raise grpc.aio.AioRpcError(
             grpc.StatusCode.NOT_FOUND,
+            initial_metadata=(),
+            trailing_metadata=(),
             details="No job for order",
         )
 
