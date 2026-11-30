@@ -110,25 +110,3 @@ Le `docker-compose.yaml` décrit un ensemble de conteneurs sur un moteur Docker.
 - souvent le même stockage physique et la même interface réseau.
 
 Une panne de l'hôte peut donc interrompre toutes les copies en même temps. Pour obtenir une redondance d'infrastructure, il faut planifier plusieurs hôtes, distribuer les instances et les volumes, fournir un réseau adapté et définir la réplication ou la sauvegarde inter-site.
-
-### 8.2 Points uniques dans le Compose
-
-Les services `frontend-nlb`, `api-nlb`, `nlb-dispatcher`, `postgres-router` et `rustfs` sont des points d'entrée uniques. Les services Prometheus, Grafana et cAdvisor ne sont pas répliqués. Ces composants constituent des points à traiter avant de revendiquer une haute disponibilité de bout en bout.
-
-### 8.3 Sauvegarde distincte
-
-Les volumes nommés préservent les données après un simple `docker compose down`, mais peuvent être supprimés avec `docker compose down -v`, ou être perdus avec le disque hôte. Une sauvegarde doit être indépendante des volumes actifs, chiffrée, conservée sur un autre support et régulièrement restaurée en test.
-
-## 9. Recommandations d'évolution
-
-1. Répartir les rôles de données et les réplicas applicatifs sur plusieurs hôtes ou zones de panne.
-2. Redonder les points d'entrée Nginx et fournir une adresse virtuelle ou un répartiteur externe.
-3. Définir un RPO PostgreSQL explicite et décider si la réplication synchrone est nécessaire.
-4. Documenter la politique de persistance Redis, la rétention des Streams et la restauration de la file.
-5. Tester le niveau de tolérance RustFS avec des pannes de nœuds et des écritures/lectures contrôlées.
-6. Mettre en place des sauvegardes cohérentes PostgreSQL et RustFS et vérifier leur restauration.
-7. Ajouter des alertes, des journaux centralisés et des tests de charge avant d'augmenter le nombre de réplicas.
-
-## 10. Validation
-
-Pour vérifier que la redondance fonctionne réellement, il faut provoquer la perte d'une instance à la fois, constater la continuité fonctionnelle et mesurer le temps de reprise. La matrice de scénarios est détaillée dans [Tests de haute disponibilité](tests-haute-dispo.md).

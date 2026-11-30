@@ -136,37 +136,3 @@ docker compose exec redis-sentinel-1 redis-cli -p 26379 SENTINEL get-master-addr
 ```
 
 Ces contrôles complètent les graphiques : un tableau de bord ne remplace pas une vérification directe du rôle et de la capacité à lire/écrire.
-
-## 8. Interprétation et pistes de diagnostic
-
-| Symptôme | Vérifications initiales |
-|---|---|
-| `concert_jobs_waiting` augmente durablement | Vérifier le nombre de workers, les logs worker/dispatcher, la connexion Redis et l'état des jobs |
-| Cible `dispatcher-metrics` en `DOWN` | Vérifier Redis Sentinel, Redis primaire, logs de l'exporter et disponibilité du groupe Stream |
-| Une cible Patroni est `DOWN` | Vérifier le conteneur PostgreSQL concerné, l'API REST Patroni et le réseau `postgres-ha-network` |
-| Une cible etcd est `DOWN` | Vérifier le membre, son volume et la santé du quorum etcd |
-| CPU élevé | Identifier les conteneurs concernés, rapprocher la mesure des logs et de la charge fonctionnelle |
-| Mémoire en hausse | Rechercher une charge croissante, des redémarrages et une accumulation de jobs |
-| Pas de métriques disque | Comportement attendu : les collecteurs disque et disque I/O sont désactivés |
-
-Une file qui augmente peut être due à une panne de worker, à une erreur de génération, à une indisponibilité de PostgreSQL ou de RustFS, ou à un débit de traitement insuffisant. Il faut corréler plusieurs signaux avant de conclure.
-
-## 9. Limites de la supervision présente
-
-- Aucun Alertmanager ou canal de notification n'est défini dans `monitoring/prometheus.yml`.
-- Les règles d'alertes Prometheus ne sont pas déclarées dans le fichier fourni.
-- L'exporter applicatif ne publie qu'une jauge liée à l'attente de la file ; aucune mesure complète de latence HTTP, de taux d'erreur API, de durée de job ou de succès/échec PDF n'est définie par cet exporter.
-- Les métriques disque et disque I/O de cAdvisor sont désactivées.
-- Les journaux ne sont pas centralisés par un collecteur dédié dans le Compose fourni.
-- Prometheus et Grafana sont des services uniques ; une panne de ces services affecte l'observabilité, pas nécessairement le chemin de traitement des commandes.
-- L'historique de rôle PostgreSQL/etcd dépend de la disponibilité et de la rétention de Prometheus.
-
-## 10. Améliorations recommandées
-
-1. Définir des règles Prometheus pour la disponibilité des cibles, le retard de réplication, le quorum etcd, la file d'attente et la mémoire des conteneurs.
-2. Ajouter Alertmanager et des canaux de notification adaptés.
-3. Mesurer les requêtes HTTP (volume, latence, codes de réponse) et chaque étape du traitement d'un job.
-4. Ajouter des métriques métier : jobs en attente/en cours/en échec, âge du plus ancien job, PDF générés et erreurs de stockage.
-5. Centraliser les journaux avec une rétention et des droits d'accès maîtrisés.
-6. Sauvegarder la configuration et les données Grafana/Prometheus utiles, et tester leur restauration.
-7. Protéger l'accès à Grafana et n'exposer Prometheus qu'aux réseaux d'administration.
