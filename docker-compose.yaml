@@ -227,7 +227,7 @@ services:
       timeout: 3s
       retries: 20
     networks:
-      - concert-network
+      - backend-net
       - postgres-ha-network
 
   redis-primary:
@@ -393,7 +393,8 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - concert-network
+      - api-net
+      - backend-net
 
   api-nlb:
     image: nginx:1.27-alpine
@@ -411,7 +412,8 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - concert-network
+      - api-net
+      - frontend-net
 
   frontend:
     build:
@@ -436,13 +438,13 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - concert-network
+      - frontend-net
 
   frontend-nlb:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+      - "8080:80"
     volumes:
       - ./frontend/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -454,7 +456,8 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - concert-network
+      - public
+      - frontend-net
 
   nlb-dispatcher:
     image: nginx:alpine
@@ -465,7 +468,7 @@ services:
       - dispatcher-a
       - dispatcher-b
     networks:
-      - concert-network
+      - backend-net
 
   dispatcher-a: &dispatcher
     build: ./dispatcher
@@ -476,7 +479,7 @@ services:
       REDIS_MASTER_NAME: concert-master
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
     networks:
-      - concert-network
+      - backend-net
       - redis-network
 
   dispatcher-b:
@@ -594,7 +597,7 @@ services:
       retries: 20
       start_period: 30s
     networks:
-      - concert-network
+      - backend-net
       - rustfs-network
 
   rustfs-node1:
@@ -632,7 +635,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - concert-network
+      - backend-net
 
   worker:
     build:
@@ -660,7 +663,7 @@ services:
       nlb-dispatcher:
         condition: service_started
     networks:
-      - concert-network
+      - backend-net
 
 volumes:
   postgres_data:
@@ -683,8 +686,17 @@ volumes:
   grafana_data:
 
 networks:
-  concert-network:
+  public:
     driver: bridge
+  frontend-net:
+    driver: bridge
+    internal: true
+  api-net:
+    driver: bridge
+    internal: true 
+  backend-net:
+    driver: bridge
+    internal: true
   monitoring-network:
     driver: bridge
   rustfs-network:

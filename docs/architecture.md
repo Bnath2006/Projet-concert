@@ -145,13 +145,16 @@ Les ports des bases, du stockage et de la supervision ne sont pas tous publiés 
 
 ## 6. Réseaux Docker
 
-| Réseau | Composants concernés | Finalité |
-|---|---|---|
-| `concert-network` | Frontend, API, Nginx applicatifs, dispatcher, routeur SQL, proxy RustFS, workers | Échanges applicatifs |
-| `postgres-ha-network` | PostgreSQL, etcd, routeur SQL, Prometheus | Réplication et coordination de la base, collecte des métriques |
-| `redis-network` | Redis, Sentinels, dispatchers, exporter de métriques | File de jobs et élection du dispatcher |
-| `rustfs-network` | Nœuds RustFS et proxy RustFS | Réseau du stockage objet |
-| `monitoring-network` | Prometheus, Grafana, cAdvisor et exporter dispatcher | Collecte et consultation des métriques |
+| Réseau | Type | Composants concernés | Finalité |
+|---|---|---|---|
+| `public` | Bridge, accès externe | `frontend-nlb` | Point d'entrée public (port 8080 publié) |
+| `frontend-net` | Interne (`internal: true`) | `frontend-nlb`, `frontend`, `api-nlb` | Échanges entre le frontend et le NLB API |
+| `api-net` | Interne (`internal: true`) | `api-nlb`, `api` | Échanges entre le NLB API et les instances de l'API |
+| `backend-net` | Interne (`internal: true`) | `api`, `worker`, `nlb-dispatcher`, `dispatcher-a`, `dispatcher-b`, `postgres-router`, `rustfs` (proxy), `rustfs-legacy` | Échanges applicatifs backend (jobs, base, stockage) |
+| `postgres-ha-network` | Bridge | `postgres`, `postgres-replica`, `etcd-1` à `etcd-3`, `postgres-router`, `prometheus` | Réplication et coordination de la base, collecte des métriques |
+| `redis-network` | Bridge (sous-réseau `10.77.0.0/24`) | `redis-primary`, `redis-replica-1`, `redis-replica-2`, `redis-sentinel-1` à `3`, `dispatcher-a`, `dispatcher-b`, `dispatcher-metrics` | File de jobs et élection du dispatcher |
+| `rustfs-network` | Bridge | `rustfs` (proxy), `rustfs-node1` à `rustfs-node4` | Réseau du stockage objet |
+| `monitoring-network` | Bridge | `prometheus`, `grafana`, `cadvisor`, `dispatcher-metrics` | Collecte et consultation des métriques |
 
 Le cloisonnement est logique et repose sur les réseaux Docker. Il ne remplace pas un filtrage réseau d'infrastructure, du chiffrement TLS entre services ou une séparation physique des hôtes.
 
