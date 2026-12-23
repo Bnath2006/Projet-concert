@@ -13,7 +13,8 @@ Scénarios :
     5. Perte d'une instance API
     6. Mort d'un worker pendant un job
     7. Redémarrage du NLB dispatcher avec un dispatcher arrêté
-    8. Rapport global PASS/FAIL
+    8. Perte d'un exemplaire de chaque NLB
+    9. Rapport global PASS/FAIL
 """
 
 import argparse
@@ -21,6 +22,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 import uuid
 from collections.abc import Callable
 
@@ -153,7 +155,7 @@ print(master[0], len(slaves))
 """
 
     host, count = container_python(
-        "dispatcher-a", code, timeout=10
+        "dispatcher-a", code, timeout=30
     ).splitlines()[-1].split()
 
     return host, int(count)
@@ -516,6 +518,16 @@ def test_dispatcher():
     )
 
     compose("kill", "-s", "SIGKILL", active)
+    STOPPED.add(active)
+
+    try:
+        return check_dispatcher_takeover(active, passive)
+
+    finally:
+        start(active)
+
+
+def check_dispatcher_takeover(active, passive):
 
     wait_until(
         "activation du dispatcher secondaire",
@@ -731,6 +743,53 @@ def test_dispatcher_nlb():
 
 
 # --------------------------------------------------
+# NLB REDONDÉS
+# --------------------------------------------------
+
+def test_nlb_pair():
+
+    address = compose("port", "public-entry", "80").replace("0.0.0.0", "127.0.0.1")
+    killed = []
+    lost = 0
+
+    def probe():
+        # Une requête en cours au moment exact de la panne peut être perdue,
+        # mais le service doit ensuite répondre sans aucune erreur.
+        results = []
+        for _ in range(20):
+            try:
+                with urllib.request.urlopen(
+                    f"http://{address}/api/events/", timeout=10
+                ) as response:
+                    results.append(response.status == 200)
+            except OSError:
+                results.append(False)
+        assert results.count(False) <= 1 and all(results[-10:]), results
+        assert submit_job(new_order_id())
+        return results.count(False)
+
+    try:
+        # Chaque exemplaire est perdu à son tour : aucun ne doit être indispensable.
+        for index in (0, 1):
+            for service in ("frontend-nlb", "api-nlb", "nlb-dispatcher"):
+                container = sorted(compose("ps", "-aq", service).split())[index]
+                command(["docker", "kill", container])
+                killed.append(container)
+            time.sleep(1)
+            lost += probe()
+            while killed:
+                command(["docker", "start", killed[-1]])
+                killed.pop()
+            time.sleep(12)   # rafraîchissement DNS des Nginx (10 s au plus)
+
+        return f"chaque NLB perdu tour à tour; {40 - lost} requêtes sur 40 servies, jobs acceptés"
+
+    finally:
+        for container in killed:
+            command(["docker", "start", container], check=False)
+
+
+# --------------------------------------------------
 # NETTOYAGE
 # --------------------------------------------------
 
@@ -801,7 +860,7 @@ def main():
         action="append",
         choices=(
             "redis", "postgres", "dispatcher", "rustfs",
-            "api", "worker", "nlb",
+            "api", "worker", "nlb", "nlb-pair",
         ),
         default=[],
     )
@@ -845,6 +904,7 @@ def main():
         ("Perte d'une API", "api", test_api),
         ("Mort d'un worker", "worker", test_worker),
         ("NLB dispatcher", "nlb", test_dispatcher_nlb),
+        ("Perte d'un NLB de chaque type", "nlb-pair", test_nlb_pair),
     ]
 
     try:

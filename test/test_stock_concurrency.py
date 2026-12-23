@@ -7,6 +7,7 @@ import asyncpg
 import pytest
 from fastapi import HTTPException
 
+from expiration import expire_unpaid_orders
 from routes.orders import OrderItem, _create_order_once
 
 STOCK = 5
@@ -17,7 +18,7 @@ BUYERS = 20
     os.getenv("RUN_POSTGRES_INTEGRATION") != "1",
     reason="définir RUN_POSTGRES_INTEGRATION=1 et PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD",
 )
-def test_concurrent_buyers_never_oversell():
+def test_no_oversell_and_unpaid_orders_release_stock():
     async def scenario():
         async with asyncpg.create_pool(
             host=os.getenv("PGHOST", "127.0.0.1"),
@@ -61,7 +62,30 @@ def test_concurrent_buyers_never_oversell():
                 sold = await pool.fetchval(
                     "SELECT quantity_sold FROM tickets WHERE id = $1", ticket_id
                 )
-                return results, sold
+                # Une commande payée et une récente gardent leur stock ; trois expirent.
+                ids = [
+                    row["id"]
+                    for row in await pool.fetch(
+                        "SELECT id FROM commandes WHERE user_id = $1 ORDER BY id", user_id
+                    )
+                ]
+                await pool.execute(
+                    "UPDATE commandes SET created_at = now() - interval '1 year' "
+                    "WHERE id = ANY($1::bigint[])",
+                    ids[1:],
+                )
+                await pool.execute(
+                    "UPDATE commandes SET status = 'paid' WHERE id = $1", ids[1]
+                )
+                # 300 jours : ne touche pas aux vraies commandes de la base. Deux
+                # passages simultanés, comme avec deux instances de l'API.
+                expired = await asyncio.gather(
+                    *(expire_unpaid_orders(pool, 300 * 24 * 60) for _ in range(2))
+                )
+                remaining = await pool.fetchval(
+                    "SELECT quantity_sold FROM tickets WHERE id = $1", ticket_id
+                )
+                return results, sold, sum(expired), remaining
             finally:
                 await pool.execute(
                     "DELETE FROM lignes_commande WHERE ticket_id = $1", ticket_id
@@ -71,8 +95,10 @@ def test_concurrent_buyers_never_oversell():
                 await pool.execute("DELETE FROM events WHERE id = $1", event_id)
                 await pool.execute("DELETE FROM users WHERE id = $1", user_id)
 
-    results, sold = asyncio.run(scenario())
+    results, sold, expired, remaining = asyncio.run(scenario())
 
     assert results.count(201) == STOCK
     assert results.count(409) == BUYERS - STOCK
     assert sold == STOCK
+    assert expired == 3
+    assert remaining == 2

@@ -157,7 +157,8 @@ def test_paying_twice_does_not_write_twice():
 
 @pytest.mark.parametrize(
     ("existing", "status_code"),
-    [(None, 404), (order(user_id=99), 404), (order(status="cancelled"), 409)],
+    [(None, 404), (order(user_id=99), 404), (order(status="cancelled"), 409),
+     (order(status="expired"), 409)],
 )
 def test_payment_refuses_foreign_missing_or_closed_orders(existing, status_code):
     dispatcher = FakeDispatcher()

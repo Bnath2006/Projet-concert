@@ -7,7 +7,7 @@ Ce document décrit les tests automatisés du projet et les tests de haute dispo
 Il distingue :
 
 - les tests lancés avec `pytest`, qui vérifient des comportements ciblés du code ;
-- le script `test/test_HA.py`, qui arrête temporairement des conteneurs pour vérifier sept scénarios de panne ;
+- le script `test/test_HA.py`, qui arrête temporairement des conteneurs pour vérifier huit scénarios de panne ;
 - les scénarios de panne qui ne sont pas couverts par ce script.
 
 Les résultats d'exécution sont consignés dans la section 7.
@@ -66,9 +66,9 @@ Il restaure le nom du concert utilisé pour prouver le hit cache et redémarre l
 | `test/test_order_ticket.py` | Accès au PDF et consultation du statut de génération d'un billet. |
 | `test/test_auth.py` | Inscription, connexion, JWT, autorisations et routes protégées. |
 | `test/test_cache.py` | Configuration Sentinel, sérialisation JSON, expiration, invalidation, repli PostgreSQL et lecture cache des événements et billets. |
-| `test/test_job_lifecycle.py` | Reprise du job d'un worker mort, 3 tentatives, échec définitif, heartbeat, fin rejouable. |
+| `test/test_job_lifecycle.py` | Reprise du job d'un worker mort, 3 tentatives, échec définitif, heartbeat, fin rejouable, purge Redis. |
 | `test/test_order_flow.py` | Calcul du total, stock insuffisant, billets non en vente, paiement, visibilité des brouillons. |
-| `test/test_stock_concurrency.py` | Opt-in PostgreSQL : 20 achats simultanés pour 5 places, sans survente. |
+| `test/test_stock_concurrency.py` | Opt-in PostgreSQL : 20 achats simultanés pour 5 places, sans survente, puis libération du stock des commandes impayées. |
 | `test/test_pdf_generator.py` | Récapitulatif, une page par billet, caractères français. |
 | `test/test_metrics_exporter.py` | Calcul et exposition de la métrique de file d'attente. |
 | `test/test_HA.py` | Scénarios de bascule Docker Compose (voir section 4), exécutés uniquement avec `--execute`. |
@@ -91,7 +91,7 @@ Pour ignorer un scénario :
 python test/test_HA.py --execute --skip rustfs
 ```
 
-Valeurs possibles pour `--skip` : `redis`, `postgres`, `dispatcher`, `rustfs`, `api`, `worker`, `nlb`.
+Valeurs possibles pour `--skip` : `redis`, `postgres`, `dispatcher`, `rustfs`, `api`, `worker`, `nlb`, `nlb-pair`.
 
 Le script lance `docker compose up -d`, exécute les scénarios non ignorés, puis tente de redémarrer les services arrêtés et les deux dispatchers.
 
@@ -155,6 +155,13 @@ La commande est fictive : le scénario vérifie la reprise du job, pas la produc
 2. Redémarrer `nlb-dispatcher`.
 3. Vérifier qu'un job peut être soumis.
 
+#### Scénario 8 : perte d'un NLB de chaque type
+
+1. Tuer un exemplaire de `frontend-nlb`, `api-nlb` et `nlb-dispatcher`.
+2. Envoyer 20 requêtes par le port public et soumettre un job.
+   Une requête perdue au plus est tolérée au moment de la panne ; les dix dernières doivent toutes réussir.
+3. Redémarrer les exemplaires tués, puis recommencer avec les trois autres.
+
 ### 4.3 Rapport
 
 Le script affiche `PASS` ou `FAIL` pour chaque scénario, puis un résumé avec le nombre de scénarios réussis, échoués et le total.
@@ -163,7 +170,7 @@ Le script affiche `PASS` ou `FAIL` pour chaque scénario, puis un résumé avec 
 
 - perte d'une instance frontend ;
 - perte d'un membre etcd ;
-- panne définitive d'un NLB (chacun est unique) ;
+- panne de `public-entry`, de `postgres-router` ou du proxy `rustfs` ;
 - partition réseau entre plusieurs machines ;
 - panne complète de l'hôte Docker ;
 - perte ou corruption d'un volume ;
@@ -185,7 +192,7 @@ Le script affiche `PASS` ou `FAIL` pour chaque scénario, puis un résumé avec 
 | Champ | Valeur |
 |---|---|
 | Commande | `python -m pytest -q test/` |
-| Résultat (tests réussis, échoués, ignorés) | 95, 0, 3 (les 3 tests d'intégration, lancés séparément, réussissent) |
+| Résultat (tests réussis, échoués, ignorés) | 98, 0, 3 (les 3 tests d'intégration, lancés séparément, réussissent) |
 
 Pour pouvoir passer tout les tests, il faut executer :
 - $env:RUN_REDIS_FAILOVER_TEST = "1"
@@ -209,7 +216,8 @@ Pour pouvoir passer tout les tests, il faut executer :
 | Perte d'une API | PASS |
 | Mort d'un worker | PASS |
 | Redémarrage du NLB dispatcher | PASS |
-| Durée totale | 4 minutes |
+| Perte d'un NLB de chaque type | PASS (39 requêtes sur 40 servies) |
+| Durée totale | Environ 6 minutes |
 
 Informations complémentaires à consigner pour chaque exécution :
 

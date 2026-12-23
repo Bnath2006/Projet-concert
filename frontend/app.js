@@ -441,7 +441,7 @@ function renderOrderCard(order) {
     <div class="confirmation-total"><span>Total enregistré par l’API</span><strong>${escapeHtml(formatPrice(order.total))}</strong></div>
     <p class="summary-note">Le paiement est simulé : le bouton marque la commande payée et lance la génération du billet, sans transaction bancaire.</p>
     <div id="ticket-status" class="ticket-status" role="status" aria-live="polite"></div>
-    ${order.status === 'pending' ? '<button id="pay-order" class="button button-dark button-full">Payer</button>' : ''}
+    ${order.status === 'pending' ? '<p class="summary-note">Sans paiement, la réservation expire et les billets sont remis en vente.</p><button id="pay-order" class="button button-dark button-full">Payer</button>' : ''}
     <a class="button button-dark button-full" href="#/compte">Voir mon compte</a>
   </section>`, 'narrow-shell');
 
@@ -450,7 +450,11 @@ function renderOrderCard(order) {
   root.querySelector('[data-action="download-ticket"]')?.addEventListener('click', (event) => {
     downloadTicket(orderId, event.currentTarget);
   });
-  if (!payButton) checkOrderTicket(orderId);
+  if (order.status === 'expired') {
+    root.querySelector('#ticket-status').innerHTML = errorNotice('Commande expirée : elle n’a pas été payée à temps et les billets ont été remis en vente.');
+  } else if (!payButton) {
+    checkOrderTicket(orderId);
+  }
 }
 
 async function payOrder(order, button) {

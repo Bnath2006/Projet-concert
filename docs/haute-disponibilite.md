@@ -27,7 +27,16 @@ Le service `frontend` est configuré avec deux réplicas. `frontend-nlb` distrib
 
 Les services API et frontend déclarent des healthchecks. Une instance qui ne répond plus au contrôle de santé peut être marquée comme non saine par Docker. Il faut toutefois distinguer ce contrôle de santé du mécanisme de réparation : le healthcheck signale un état ; `restart: unless-stopped` et l'orchestrateur assurent le redémarrage du conteneur, tandis que Nginx répartit les connexions vers les upstreams disponibles.
 
-**Limite :** `frontend-nlb` et `api-nlb` sont chacun un service Nginx unique dans le Compose fourni. Une panne de l'un de ces répartiteurs peut interrompre son chemin de trafic, même si les applications derrière lui ont plusieurs réplicas.
+### Redondance des NLB
+
+Chaque NLB existe en deux exemplaires, tous deux actifs.
+
+- **NLB privés (`api-nlb`, `nlb-dispatcher`) :** le DNS de Docker renvoie les adresses des deux exemplaires. Le Nginx du frontend, le client gRPC de l'API et la socket TCP des workers essaient l'autre adresse si la première ne répond pas.
+- **NLB public (`frontend-nlb`) :** deux conteneurs ne peuvent pas publier le même port de l'hôte. Le conteneur `public-entry` détient donc l'adresse et le port `8080`, et les deux NLB partagent son réseau (`network_mode: service:public-entry`), comme les conteneurs d'un pod Kubernetes. Ils écoutent ensemble sur le port 80 grâce à `reuseport` : le noyau répartit les nouvelles connexions entre eux. Si l'un s'arrête, l'autre les reçoit toutes.
+
+Les connexions qui traversent un NLB au moment de sa panne sont coupées ; les nouvelles passent par l'autre, après une attente d'environ 1 seconde pour la première. Une requête envoyée à cet instant peut recevoir une erreur, notamment si Nginx met à jour son DNS pendant cette seconde : il suffit de la relancer.
+
+**Limite :** `public-entry` reste unique. Il ne traite aucun trafic, mais son arrêt coupe l'accès public, et les deux `frontend-nlb` doivent alors être recréés avec lui (`docker compose up -d --force-recreate public-entry frontend-nlb`). Sur plusieurs serveurs Linux, une IP virtuelle (keepalived/VRRP) le remplacerait.
 
 ## 4. Haute disponibilité de PostgreSQL
 
@@ -104,7 +113,15 @@ Les workers utilisent Redis Streams et un groupe de consommateurs nommé `worker
 
 La reprise est conçue pour être rejouable : l'objet S3 possède une clé déterministe et la mise à jour de `pdf_path` est idempotente au niveau de la valeur. Il reste nécessaire de vérifier les cas où un worker termine le dépôt du PDF mais perd la connexion avant l'acquittement du job.
 
-En complément, l'API recherche toutes les 30 secondes les commandes payées sans PDF, par lots de 100. Cette boucle récupère les soumissions absentes et restaure un `pdf_path` perdu lorsque le job est déjà terminé. Elle ne remet pas automatiquement en file un job déjà déclaré définitivement en échec.
+En complément, l'API recherche toutes les 30 secondes les commandes payées sans PDF, par lots de 100. Cette boucle récupère les soumissions absentes et restaure un `pdf_path` perdu lorsque le job est déjà terminé. Elle ne remet pas en file un job en échec tant qu'il est conservé dans Redis.
+
+### Purge
+
+Le dispatcher actif purge Redis à son élection, puis toutes les 10 minutes :
+
+- un job `completed` ou `failed` est supprimé après 7 jours. Si la commande n'a toujours pas de PDF, l'API soumet alors un nouveau job ;
+- les messages déjà acquittés sont retirés du stream, sans jamais dépasser le plus ancien message en cours ou en attente ;
+- les workers disparus depuis 24 heures, sans job en cours, sont retirés du groupe.
 
 ## 8. Stockage des billets
 
@@ -115,7 +132,7 @@ Cette configuration fournit plusieurs processus et volumes de données. Le nombr
 ## 9. Limites de disponibilité à connaître
 
 1. **Un seul hôte Docker :** la panne de la machine, du noyau, du moteur Docker ou du disque peut arrêter tous les composants.
-2. **Répartiteurs uniques :** `frontend-nlb`, `api-nlb`, `nlb-dispatcher`, `postgres-router` et le proxy `rustfs` sont des points de passage uniques dans ce Compose.
+2. **Répartiteurs uniques :** `public-entry`, `postgres-router` et le proxy `rustfs` sont des points de passage uniques dans ce Compose. Les trois NLB sont doublés.
 3. **Réplication asynchrone :** PostgreSQL et Redis peuvent perdre les toutes dernières écritures non répliquées lors d'une bascule.
 4. **Stockage et sauvegardes :** la réplication ou l'erasure coding ne remplacent pas une sauvegarde indépendante, versionnée et testée.
 5. **Supervision simple :** Prometheus, Grafana et cAdvisor ne sont pas redondés.

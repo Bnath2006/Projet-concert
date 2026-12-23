@@ -385,6 +385,11 @@ async def pay_order(
                         """,
                         id,
                     )
+                elif order["status"] == "expired":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Commande expirée : les billets ont été remis en vente",
+                    )
                 elif order["status"] != "paid":
                     raise HTTPException(status_code=409, detail="Commande non payable")
                 return dict(order)

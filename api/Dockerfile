@@ -9,6 +9,7 @@ COPY api/main.py ./main.py
 COPY api/cache.py ./cache.py
 COPY api/database.py ./database.py
 COPY api/recovery.py ./recovery.py
+COPY api/expiration.py ./expiration.py
 COPY storage/postgres-cluster/004_api_request_keys.sql ./migrations/004_api_request_keys.sql
 COPY api/routes ./routes
 COPY worker/storage.py ./storage.py

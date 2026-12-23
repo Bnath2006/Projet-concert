@@ -13,14 +13,15 @@ Cette architecture sépare le traitement synchrone des requêtes utilisateurs du
 | Composant | Rôle | Implémentation observée |
 |---|---|---|
 | `frontend` | Interface présentée au navigateur | HTML, CSS, JavaScript servis par Nginx ; 2 réplicas configurés |
-| `frontend-nlb` | NLB public : point d'entrée et équilibrage vers le frontend | Nginx `stream` (TCP, couche 4), port hôte `8080` par défaut |
+| `public-entry` | Détient l'adresse et le port `8080` publics partagés par les NLB publics | Conteneur inactif (`sleep`), sans traitement de trafic |
+| `frontend-nlb` | NLB public (2 réplicas) : point d'entrée et équilibrage vers le frontend | Nginx `stream` (TCP, couche 4), port hôte `8080` par défaut |
 | `api` | Authentification, événements, billets et commandes | FastAPI/Uvicorn ; 2 réplicas configurés ; cache partagé via Redis Sentinel |
-| `api-nlb` | NLB privé : répartition des connexions vers l'API | Nginx `stream` (TCP, couche 4), réseau interne |
+| `api-nlb` | NLB privé (2 réplicas) : répartition des connexions vers l'API | Nginx `stream` (TCP, couche 4), réseau interne |
 | `postgres-router` | Dirige les connexions SQL vers le primaire Patroni | HAProxy en mode TCP, port `5432` |
 | `postgres` et `postgres-replica` | Stockage relationnel et réplication | PostgreSQL 17 piloté par Patroni |
 | `etcd-1`, `etcd-2`, `etcd-3` | DCS utilisé par Patroni | Cluster etcd à 3 membres |
 | `dispatcher-a`, `dispatcher-b` | Admission, suivi et distribution des tâches | Python, gRPC et TCP ; élection actif/passif |
-| `nlb-dispatcher` | Point de passage vers le dispatcher actif | Nginx `stream`, ports internes `50051` et `50052` |
+| `nlb-dispatcher` | Point de passage vers le dispatcher actif (2 réplicas) | Nginx `stream`, ports internes `50051` et `50052` |
 | `redis-primary`, réplicas, Sentinels | File de jobs, cache API partagé et découverte du primaire | Redis 7, deux réplicas et trois Sentinels |
 | `worker` | Génération des PDF | Python ; 3 réplicas configurés |
 | `rustfs-node1` à `rustfs-node4` | Stockage distribué des fichiers | Quatre processus RustFS et volumes distincts |
@@ -31,10 +32,10 @@ Cette architecture sépare le traitement synchrone des requêtes utilisateurs du
 
 ```mermaid
 flowchart TB
-    U[Utilisateur / navigateur] --> FN[frontend-nlb : Nginx]
+    U[Utilisateur / navigateur] --> FN[public-entry + 2 frontend-nlb]
     FN --> F1[frontend : instance 1]
     FN --> F2[frontend : instance 2]
-    F1 --> AN[api-nlb : Nginx]
+    F1 --> AN[api-nlb : 2 Nginx]
     F2 --> AN
     AN --> A1[API FastAPI 1]
     AN --> A2[API FastAPI 2]
@@ -49,7 +50,7 @@ flowchart TB
     P1 <-->|réplication WAL| P2
     P1 --> E[etcd : 3 membres]
     P2 --> E
-    A1 --> DN[nlb-dispatcher]
+    A1 --> DN[nlb-dispatcher : 2 Nginx]
     A2 --> DN
     DN --> D1[dispatcher-a]
     DN --> D2[dispatcher-b]
@@ -103,6 +104,8 @@ La création de commande est exécutée dans une transaction PostgreSQL. Les lig
 
 Ce verrouillage évite que deux transactions concurrentes vendent simultanément les dernières unités d'un même type de billet. L'étape de paiement de l'interface est une simulation : elle ne communique pas avec un établissement bancaire.
 
+Une commande non payée au bout de 15 minutes (`ORDER_EXPIRATION_MINUTES`) passe au statut `expired` et ses billets sont remis en vente. Chaque API lance ce contrôle toutes les 60 secondes ; `FOR UPDATE SKIP LOCKED` évite qu'une commande soit traitée deux fois ou expirée pendant son paiement. Le contrôle étant périodique, l'expiration peut survenir jusqu'à une minute après le délai.
+
 ### 4.4 Génération asynchrone d'un billet
 
 Après la simulation de paiement, l'API demande au dispatcher de créer un job au moyen de gRPC. Le contrat est défini dans `dispatcher/proto/dispatcher.proto` et expose notamment `SubmitJob`, `GetJobStatus` et `GetOrderJobStatus`.
@@ -125,7 +128,7 @@ La clé S3 est déterministe : `tickets/order_<id_commande>.pdf`. Rejouer le tra
 
 Chaque instance API démarre une tâche de reprise. Toutes les 30 secondes, elle recherche par lots de 100 les commandes `paid` sans `pdf_path` et soumet leur identifiant au dispatcher. La soumission Redis est atomique et dédupliquée par identifiant de commande.
 
-Ce mécanisme répare une demande qui n'aurait pas été transmise au dispatcher. Si le job est déjà terminé mais que `pdf_path` manque (écriture perdue lors d'une bascule PostgreSQL), le lien est restauré depuis Redis. Il ne réinitialise pas automatiquement un job qui a atteint l'état terminal `failed`.
+Ce mécanisme répare une demande qui n'aurait pas été transmise au dispatcher. Si le job est déjà terminé mais que `pdf_path` manque (écriture perdue lors d'une bascule PostgreSQL), le lien est restauré depuis Redis. Il ne réinitialise pas un job `failed` tant que celui-ci est conservé dans Redis (7 jours, voir la purge dans [Haute disponibilité](haute-disponibilite.md)) ; il en soumet ensuite un nouveau.
 
 ## 5. Communications et ports
 
@@ -150,8 +153,8 @@ Les ports des bases, du stockage et de la supervision ne sont pas tous publiés 
 
 | Réseau | Type | Composants concernés | Finalité |
 |---|---|---|---|
-| `public` | Bridge, accès externe | `frontend-nlb` | Point d'entrée public (port 8080 publié) |
-| `frontend-net` | Interne (`internal: true`) | `frontend-nlb`, `frontend`, `api-nlb` | Échanges entre le frontend et le NLB API |
+| `public` | Bridge, accès externe | `public-entry` (partagé avec `frontend-nlb`) | Point d'entrée public (port 8080 publié) |
+| `frontend-net` | Interne (`internal: true`) | `public-entry` (partagé avec `frontend-nlb`), `frontend`, `api-nlb` | Échanges entre le frontend et le NLB API |
 | `api-net` | Interne (`internal: true`) | `api-nlb`, `api` | Échanges entre le NLB API et les instances de l'API |
 | `backend-net` | Interne (`internal: true`) | `api`, `worker`, `nlb-dispatcher`, `dispatcher-a`, `dispatcher-b`, `postgres-router`, `rustfs` (proxy), `rustfs-legacy` | Échanges applicatifs backend (jobs, base, stockage) |
 | `postgres-ha-network` | Bridge | `postgres`, `postgres-replica`, `etcd-1` à `etcd-3`, `postgres-router`, `prometheus` | Réplication et coordination de la base, collecte des métriques |

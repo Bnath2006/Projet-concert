@@ -54,6 +54,7 @@ Ne pas ajouter `.env` au dépôt. Le fichier doit rester accessible au processus
 | `POSTGRES_PORT` | `5432` | Port hôte du routeur PostgreSQL |
 | `REDIS_PORT` | `6379` | Port hôte de Redis primaire |
 | `FRONTEND_PORT` | `8080` | Port hôte de l'application web |
+| `ORDER_EXPIRATION_MINUTES` | `15` | Délai avant libération du stock d'une commande impayée |
 | `GRAFANA_PORT` | `3001` | Port hôte de Grafana |
 | `GRAFANA_ADMIN_USER` | `admin` | Identifiant administrateur Grafana |
 | `RUSTFS_PORT` | `9000` | Port hôte du point d'accès RustFS |
@@ -79,6 +80,8 @@ Construire les images applicatives et démarrer l'ensemble :
 ```bash
 docker compose up -d --build
 ```
+
+Lors d'une mise à jour depuis une version où `frontend-nlb` publiait lui-même le port 8080, exécuter d'abord `docker compose down` (sans `-v`, les données sont conservées) pour libérer ce port.
 
 Suivre ensuite l'état des services :
 

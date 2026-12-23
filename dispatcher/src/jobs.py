@@ -9,6 +9,8 @@ STREAM = "ticket_jobs"
 GROUP = "workers"
 MAX_ATTEMPTS = 3          # nombre maximum de tentatives par job
 MAX_WAIT_SECONDS = 20     # durée max d'un pull (long polling)
+FINISHED_JOB_TTL = 7 * 24 * 3600       # un job terminé est gardé 7 jours
+IDLE_CONSUMER_MS = 24 * 3600 * 1000    # worker disparu depuis 24 h
 CLAIM_IDLE_MS = 30_000    # sans heartbeat pendant 30 s => worker considéré mort
 
 SUBMIT_LUA = """
@@ -132,6 +134,37 @@ class JobQueue:
                 })
             pipe.xack(STREAM, GROUP, job["stream_id"])
             pipe.execute()
+
+    # --- purge ------------------------------------------------------------
+    def purge(self) -> None:
+        """Supprime ce qui ne sert plus. Ne touche jamais un job en attente ou en cours."""
+        self._purge_stream()
+        for key in self.redis.scan_iter(match="job:*", count=100):
+            if self.redis.ttl(key) != -1:
+                continue   # expiration déjà programmée
+            status, order_id = self.redis.hmget(key, "status", "order_id")
+            if status not in ("completed", "failed"):
+                continue
+            order_key = f"order_job:{order_id}"
+            with self.redis.pipeline(transaction=True) as pipe:
+                if self.redis.get(order_key) == key.removeprefix("job:"):
+                    pipe.expire(order_key, FINISHED_JOB_TTL)
+                pipe.expire(key, FINISHED_JOB_TTL)
+                pipe.execute()
+
+    def _purge_stream(self) -> None:
+        self._ensure_group()
+        group = next(
+            g for g in self.redis.xinfo_groups(STREAM) if g["name"] == GROUP
+        )
+        # Tout ce qui précède le plus ancien message non acquitté est terminé.
+        # XTRIM plutôt que XDEL : XDEL rendrait incalculable le lag lu par Prometheus.
+        oldest = self.redis.xpending(STREAM, GROUP)["min"] or group["last-delivered-id"]
+        self.redis.xtrim(STREAM, minid=oldest, approximate=False)
+
+        for consumer in self.redis.xinfo_consumers(STREAM, GROUP):
+            if consumer["pending"] == 0 and consumer["idle"] > IDLE_CONSUMER_MS:
+                self.redis.xgroup_delconsumer(STREAM, GROUP, consumer["name"])
 
     # --- interne ----------------------------------------------------------
     def _ensure_group(self) -> None:

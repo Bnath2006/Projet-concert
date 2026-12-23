@@ -160,3 +160,69 @@ def test_complete_can_be_replayed_safely():
 
     assert redis.jobs["job:j1"]["status"] == "completed"
     assert redis.acked == [ACK]
+
+
+class PurgeRedis(FakeRedis):
+    def __init__(self, jobs, oldest_pending=None):
+        super().__init__()
+        self.jobs = jobs
+        self.oldest_pending = oldest_pending
+        self.expired, self.trimmed, self.deleted = {}, None, []
+
+    def scan_iter(self, match, count):
+        return iter(list(self.jobs))
+
+    def ttl(self, key):
+        return self.expired.get(key, -1)
+
+    def hmget(self, key, *fields):
+        return [self.jobs[key].get(field) for field in fields]
+
+    def get(self, key):
+        return {"order_job:1": "fini", "order_job:2": "actif", "order_job:3": "autre"}[key]
+
+    def expire(self, key, seconds):
+        self.expired[key] = seconds
+
+    def xinfo_groups(self, _stream):
+        return [{"name": GROUP, "last-delivered-id": "9-0"}]
+
+    def xpending(self, _stream, _group):
+        return {"min": self.oldest_pending}
+
+    def xtrim(self, _stream, minid, approximate):
+        assert approximate is False
+        self.trimmed = minid
+
+    def xinfo_consumers(self, _stream, _group):
+        day = 24 * 3600 * 1000
+        return [
+            {"name": "mort", "pending": 0, "idle": 2 * day},
+            {"name": "mort-avec-job", "pending": 1, "idle": 2 * day},
+            {"name": "vivant", "pending": 0, "idle": 10},
+        ]
+
+    def xgroup_delconsumer(self, _stream, _group, name):
+        self.deleted.append(name)
+
+
+def test_purge_only_expires_finished_jobs_and_dead_workers():
+    redis = PurgeRedis({
+        "job:fini": {"status": "completed", "order_id": "1"},
+        "job:actif": {"status": "processing", "order_id": "2"},
+        "job:ancien": {"status": "failed", "order_id": "3"},
+    })
+
+    JobQueue(redis).purge()
+
+    assert set(redis.expired) == {"job:fini", "order_job:1", "job:ancien"}
+    assert redis.deleted == ["mort"]
+    assert redis.trimmed == "9-0"
+
+
+def test_purge_keeps_messages_not_yet_acknowledged():
+    redis = PurgeRedis({}, oldest_pending="4-0")
+
+    JobQueue(redis).purge()
+
+    assert redis.trimmed == "4-0"

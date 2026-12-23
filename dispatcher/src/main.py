@@ -1,8 +1,10 @@
 import logging
 import os
 import signal
+import threading
 
 import redis
+from redis.exceptions import RedisError
 from redis.sentinel import Sentinel
 
 from grpc_server import create_grpc_server
@@ -10,6 +12,9 @@ from jobs import JobQueue
 from leader import LeaderElection
 from tcp_server import TcpWorkerServer
 
+PURGE_INTERVAL = 600   # secondes
+
+logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
@@ -49,6 +54,7 @@ class DispatcherNode:
         self.queue = JobQueue(make_redis(socket_timeout=5))
         self.grpc_server = None
         self.tcp_server = None
+        self._stop_purge = None
 
     def on_elected(self) -> None:
         self.queue.activate()
@@ -56,9 +62,25 @@ class DispatcherNode:
         self.grpc_server.start()
         self.tcp_server = TcpWorkerServer(self.queue, int(os.getenv("DISPATCHER_TCP_PORT", "9000")))
         self.tcp_server.start()
+        self._stop_purge = threading.Event()
+        threading.Thread(
+            target=self._purge_loop, args=(self._stop_purge,), name="purge", daemon=True
+        ).start()
+
+    def _purge_loop(self, stop: threading.Event) -> None:
+        while True:
+            try:
+                self.queue.purge()
+            except RedisError:
+                logger.exception("Purge des anciens jobs impossible")
+            if stop.wait(PURGE_INTERVAL):
+                return
 
     def on_demoted(self) -> None:
         self.queue.deactivate()
+        if self._stop_purge is not None:
+            self._stop_purge.set()
+            self._stop_purge = None
         if self.tcp_server is not None:
             self.tcp_server.stop()
             self.tcp_server = None

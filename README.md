@@ -10,7 +10,7 @@ Le dépôt contient l'interface web, l'API, les services de traitement et l'infr
 - Affichage des prix et des quantités disponibles.
 - Cache Redis partagé entre les instances API pour les événements et les billets, avec repli PostgreSQL si Redis est indisponible.
 - Inscription, connexion et gestion d'une session utilisateur.
-- Panier et création de commandes.
+- Panier et création de commandes ; le stock d'une commande impayée est libéré après 15 minutes.
 - Simulation de l'étape de paiement : aucune transaction bancaire réelle n'est effectuée.
 - Génération asynchrone des billets PDF et téléchargement depuis la page de commande.
 - Opérations de gestion réservées aux comptes administrateurs (voir [Créer un administrateur](docs/deploiement.md#créer-un-administrateur)).

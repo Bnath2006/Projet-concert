@@ -13,6 +13,7 @@ Ce document décrit les duplications présentes dans le dépôt et leurs limites
 | Couche | Nombre configuré | Type de redondance | Mécanisme de continuité |
 |---|---:|---|---|
 | Frontend | 2 | Réplicas sans état serveur partagé | `frontend-nlb` distribue les requêtes |
+| NLB (`frontend-nlb`, `api-nlb`, `nlb-dispatcher`) | 2 chacun | Actif/actif | Port partagé (`public-entry`) pour le public, DNS Docker pour les privés |
 | API | 2 | Réplicas applicatifs | `api-nlb` distribue les requêtes |
 | Dispatcher | 2 | Actif/passif | Verrou Redis avec TTL et Nginx `stream` |
 | Workers | 3 | Réplicas de consommateurs | Plusieurs consommateurs du même groupe Redis Streams |
