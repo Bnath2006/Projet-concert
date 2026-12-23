@@ -1,4 +1,5 @@
 boto3==1.44.15
 fpdf2==2.9.0
 psycopg2-binary==2.9.13
+segno==1.6.6
 tzdata==2026.6

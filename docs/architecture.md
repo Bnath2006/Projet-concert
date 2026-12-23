@@ -117,12 +117,14 @@ Un worker :
 1. récupère un job et démarre un heartbeat périodique ;
 2. lit les lignes de commande et les informations du concert depuis PostgreSQL ;
 3. vérifie que la commande est à l'état `paid` ;
-4. génère un PDF : une page récapitulative, puis une page par billet ;
+4. génère un PDF : une page récapitulative, puis une page par billet avec son QR code ;
 5. dépose le fichier dans le bucket `tickets` de RustFS ;
 6. enregistre la clé de l'objet dans `commandes.pdf_path` ;
 7. signale la réussite au dispatcher afin que le message soit acquitté.
 
 La clé S3 est déterministe : `tickets/order_<id_commande>.pdf`. Rejouer le traitement pour la même commande remplace donc le même objet au lieu de créer une succession de fichiers distincts.
+
+Le QR code contient le numéro du billet et sa signature HMAC-SHA256 tronquée à 80 bits : `42-1-1:SIGNATURE`. La signature dépend de `TICKET_SECRET`, connu des seuls workers : un numéro deviné ou modifié ne correspond plus à sa signature. Changer `TICKET_SECRET` invalide les billets déjà émis. La signature n'empêche pas de copier un billet authentique, et l'application ne fournit pas encore de contrôle à l'entrée.
 
 ### 4.5 Reprise des commandes payées
 
@@ -140,7 +142,7 @@ Ce mécanisme répare une demande qui n'aurait pas été transmise au dispatcher
 | Worker vers dispatcher | `50052` | TCP/JSON, via `nlb-dispatcher` |
 | PostgreSQL | `5432` | SQL, via `postgres-router` |
 | API Patroni | `8008` | API de santé et de rôle, réseau interne |
-| Redis | `6379` | File et état des jobs |
+| Redis | `6379` | File et état des jobs, cache de l'API, verrou du dispatcher |
 | Redis Sentinel | `26379` | Découverte du primaire Redis |
 | RustFS S3 | `9000` | API objet compatible S3 |
 | Métriques dispatcher | `9100` | Endpoint Prometheus interne |
@@ -181,9 +183,10 @@ Le cloisonnement est logique et repose sur les réseaux Docker. Il ne remplace p
 
 - `docker-compose.yaml` : services, réseaux, volumes, dépendances et contrôles de santé.
 - `api/main.py` et `api/routes/` : démarrage de l'API et routes REST.
+- `api/recovery.py` et `api/expiration.py` : reprise des commandes sans PDF et expiration des commandes impayées.
 - `api/cache.py` : client Redis Sentinel, sérialisation JSON, expiration et invalidation du cache partagé.
 - `dispatcher/src/` et `dispatcher/proto/dispatcher.proto` : élection, file de jobs et protocoles.
-- `worker/` : récupération des commandes, génération et dépôt des PDF.
+- `worker/` : récupération des commandes, génération et dépôt des PDF ; `worker/ticket_code.py` signe les QR codes.
 - `postgres/patroni/` et `postgres/haproxy/` : PostgreSQL, Patroni et routage du primaire.
 - `redis/sentinel-entrypoint.sh` : configuration des Sentinels.
 - `rustfs/nginx.conf` : répartition des requêtes S3.

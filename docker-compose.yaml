@@ -676,6 +676,7 @@ services:
     environment:
       DISPATCHER_HOST: nlb-dispatcher
       DISPATCHER_TCP_PORT: 50052
+      TICKET_SECRET: ${TICKET_SECRET:?TICKET_SECRET must be set in .env}
       PGHOST: postgres-router
       PGPORT: 5432
       PGDATABASE: ${POSTGRES_DB:-concert}

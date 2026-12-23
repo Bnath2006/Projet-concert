@@ -38,7 +38,7 @@ Deux conteneurs Nginx servent les mêmes ressources statiques (`index.html`, `st
 
 Deux instances FastAPI reçoivent les requêtes derrière `api-nlb`. L'état métier principal — utilisateurs, événements, tickets, commandes et chemin des PDF — est stocké dans PostgreSQL. Le jeton JWT est porté par le client et chaque API vérifie son contenu ainsi que le rôle en base ; la session n'est donc pas liée à une mémoire locale d'une instance.
 
-Les deux instances peuvent démarrer la tâche de reprise des commandes payées sans PDF. La déduplication atomique du dispatcher par identifiant de commande évite de produire plusieurs jobs pour une même commande dans le cas normal.
+Les deux instances peuvent démarrer la tâche de reprise des commandes payées sans PDF. La déduplication atomique du dispatcher par identifiant de commande évite de produire plusieurs jobs pour une même commande dans le cas normal. Elles exécutent aussi toutes deux l'expiration des commandes impayées ; un verrou PostgreSQL (`SKIP LOCKED`) empêche de rendre deux fois le même stock.
 
 ### 3.3 Répartiteurs : trafic versus traitement
 
@@ -71,7 +71,7 @@ La séparation des volumes ne protège pas contre la perte du disque physique si
 
 Redis comporte un primaire et deux réplicas. Chaque instance de données possède son propre volume. Trois Sentinels surveillent le nom de maître `concert-master` avec un quorum de deux.
 
-Le dispatcher et l'exporter de métriques découvrent le primaire auprès des Sentinels ; ils ne supposent pas que `redis-primary` restera maître toute la durée de vie du cluster.
+L'API, le dispatcher et l'exporter de métriques découvrent le primaire auprès des Sentinels ; ils ne supposent pas que `redis-primary` restera maître toute la durée de vie du cluster.
 
 Les tâches sont conservées dans le Redis Stream `ticket_jobs`. Le groupe `workers` permet à plusieurs workers de consommer la file. Le suivi des messages non acquittés et `XAUTOCLAIM` permettent à un consommateur de reprendre un message dont le worker précédent ne donne plus de heartbeat.
 

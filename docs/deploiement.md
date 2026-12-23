@@ -33,15 +33,18 @@ Créer `.env` à la racine du projet. Les variables sans valeur par défaut doiv
 POSTGRES_PASSWORD=choisir_un_secret_postgres
 REDIS_PASSWORD=choisir_un_secret_redis
 JWT_SECRET=choisir_une_cle_jwt_d_au_moins_32_octets
+TICKET_SECRET=choisir_une_autre_cle_d_au_moins_32_octets
 RUSTFS_SECRET_KEY=choisir_un_secret_rustfs
 GRAFANA_ADMIN_PASSWORD=choisir_un_secret_grafana
 ```
 
-Utiliser des secrets différents, aléatoires et propres à l'environnement. Pour générer une valeur JWT robuste avec Python :
+Utiliser des secrets différents, aléatoires et propres à l'environnement. Pour générer une valeur robuste avec Python, notamment pour `JWT_SECRET` et `TICKET_SECRET` :
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
+
+`TICKET_SECRET` signe les QR codes des billets. Il doit rester identique : le changer invalide les billets déjà émis.
 
 Ne pas ajouter `.env` au dépôt. Le fichier doit rester accessible au processus Compose, mais protégé des utilisateurs non autorisés.
 
@@ -61,7 +64,7 @@ Ne pas ajouter `.env` au dépôt. Le fichier doit rester accessible au processus
 | `RUSTFS_ACCESS_KEY` | `concertadmin` | Identifiant d'accès S3 RustFS |
 | `RUSTFS_LOG_LEVEL` | `warn` | Niveau de journalisation RustFS |
 
-`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `RUSTFS_SECRET_KEY` et `GRAFANA_ADMIN_PASSWORD` sont exigés par les services qui en dépendent.
+`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `TICKET_SECRET`, `RUSTFS_SECRET_KEY` et `GRAFANA_ADMIN_PASSWORD` sont exigés par les services qui en dépendent.
 
 Les deux instances FastAPI utilisent le cache Redis partagé via les Sentinels `redis-sentinel-1:26379`, `redis-sentinel-2:26379` et `redis-sentinel-3:26379`, avec le groupe `concert-master`. Compose transmet `REDIS_SENTINELS`, `REDIS_MASTER_NAME` et `REDIS_PASSWORD` aux API et les connecte à `redis-network`. Les deux premières valeurs sont définies dans Compose ; seul le mot de passe doit être fourni dans `.env`.
 
@@ -81,7 +84,7 @@ Construire les images applicatives et démarrer l'ensemble :
 docker compose up -d --build
 ```
 
-Lors d'une mise à jour depuis une version où `frontend-nlb` publiait lui-même le port 8080, exécuter d'abord `docker compose down` (sans `-v`, les données sont conservées) pour libérer ce port.
+Lors d'une mise à jour depuis une version où `frontend-nlb` publiait lui-même le port 8080, exécuter d'abord `docker compose down` (sans `-v`, les données sont conservées) pour libérer ce port. Ajouter aussi `TICKET_SECRET` au `.env` s'il n'y figure pas encore.
 
 Suivre ensuite l'état des services :
 
@@ -186,7 +189,7 @@ Les volumes nommés du Compose comprennent notamment :
 
 Un volume Docker protège contre la suppression accidentelle d'un conteneur, mais pas contre la panne du disque hôte, la destruction du volume ou une commande de suppression. Le dépôt ne fournit pas de chaîne de sauvegarde complète et automatisée pour toutes ces données.
 
-Une sauvegarde logique PostgreSQL peut être réalisée depuis un membre qui accepte la lecture, en s'assurant que la connexion et les variables correspondent au cluster en cours :
+Une sauvegarde logique PostgreSQL peut être réalisée depuis un membre qui accepte la lecture, en s'assurant que la connexion et les variables correspondent au cluster en cours. Sous Windows, la lancer dans Git Bash : la redirection `>` de PowerShell 5.1 change l'encodage du fichier.
 
 ```bash
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > sauvegarde-postgres.sql

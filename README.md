@@ -12,7 +12,7 @@ Le dépôt contient l'interface web, l'API, les services de traitement et l'infr
 - Inscription, connexion et gestion d'une session utilisateur.
 - Panier et création de commandes ; le stock d'une commande impayée est libéré après 15 minutes.
 - Simulation de l'étape de paiement : aucune transaction bancaire réelle n'est effectuée.
-- Génération asynchrone des billets PDF et téléchargement depuis la page de commande.
+- Génération asynchrone des billets PDF, avec un QR code signé par billet, et téléchargement depuis la page de commande.
 - Opérations de gestion réservées aux comptes administrateurs (voir [Créer un administrateur](docs/deploiement.md#créer-un-administrateur)).
 - Les événements non publiés (`draft`, etc.) ne sont visibles que des administrateurs, et leurs billets ne sont pas en vente.
 
@@ -55,11 +55,12 @@ Créer un fichier `.env` à la racine du dépôt avec les secrets obligatoires :
 POSTGRES_PASSWORD=remplacer_par_un_secret_long
 REDIS_PASSWORD=remplacer_par_un_secret_long
 JWT_SECRET=remplacer_par_une_cle_aleatoire_d_au_moins_32_octets
+TICKET_SECRET=remplacer_par_une_autre_cle_d_au_moins_32_octets
 RUSTFS_SECRET_KEY=remplacer_par_un_secret_long
 GRAFANA_ADMIN_PASSWORD=remplacer_par_un_secret_long
 ```
 
-Les valeurs ci-dessus sont des exemples de structure, pas des secrets à utiliser. Générer des valeurs longues, aléatoires et distinctes. Ne jamais committer le fichier `.env`.
+Les valeurs ci-dessus sont des exemples de structure, pas des secrets à utiliser. Générer des valeurs longues, aléatoires et distinctes. Ne jamais committer le fichier `.env`. Conserver la même valeur de `TICKET_SECRET` : la changer invalide les QR codes déjà émis.
 
 ### 3. Vérifier la configuration et démarrer
 
@@ -135,11 +136,11 @@ docker compose down
 Les tests automatisés se trouvent dans `test/`. Avec un environnement Python compatible avec les dépendances du projet :
 
 ```bash
-python -m pip install -r test/requirements.txt -r worker/requirements.txt
+python -m pip install -r test/requirements.txt
 python -m pytest -q test/
 ```
 
-Les tests unitaires ne remplacent pas les essais de bascule sur une infrastructure multi-conteneurs. Les scénarios manuels de validation sont décrits dans [Tests de haute disponibilité](docs/tests-haute-dispo.md).
+Les tests unitaires ne remplacent pas les essais de bascule sur une infrastructure multi-conteneurs. Les scénarios de panne, lancés par `test/test_HA.py`, sont décrits dans [Tests de haute disponibilité](docs/tests-haute-dispo.md).
 
 ## Points d'attention
 

@@ -69,7 +69,8 @@ Il restaure le nom du concert utilisé pour prouver le hit cache et redémarre l
 | `test/test_job_lifecycle.py` | Reprise du job d'un worker mort, 3 tentatives, échec définitif, heartbeat, fin rejouable, purge Redis. |
 | `test/test_order_flow.py` | Calcul du total, stock insuffisant, billets non en vente, paiement, visibilité des brouillons. |
 | `test/test_stock_concurrency.py` | Opt-in PostgreSQL : 20 achats simultanés pour 5 places, sans survente, puis libération du stock des commandes impayées. |
-| `test/test_pdf_generator.py` | Récapitulatif, une page par billet, caractères français. |
+| `test/test_ticket_code.py` | Signature des QR codes, refus des codes falsifiés. |
+| `test/test_pdf_generator.py` | Récapitulatif, une page par billet même avec des noms très longs, caractères français. |
 | `test/test_metrics_exporter.py` | Calcul et exposition de la métrique de file d'attente. |
 | `test/test_HA.py` | Scénarios de bascule Docker Compose (voir section 4), exécutés uniquement avec `--execute`. |
 
@@ -192,22 +193,27 @@ Le script affiche `PASS` ou `FAIL` pour chaque scénario, puis un résumé avec 
 | Champ | Valeur |
 |---|---|
 | Commande | `python -m pytest -q test/` |
-| Résultat (tests réussis, échoués, ignorés) | 98, 0, 3 (les 3 tests d'intégration, lancés séparément, réussissent) |
+| Résultat (tests réussis, échoués, ignorés) | 108, 0, 3 (les 3 tests d'intégration ont réussi, lancés séparément, avant l'ajout du QR code) |
 
-Pour pouvoir passer tout les tests, il faut executer :
-- $env:RUN_REDIS_FAILOVER_TEST = "1"
+Pour exécuter aussi les 3 tests d'intégration, démarrer le projet puis définir ces variables dans PowerShell avant de lancer `pytest` (le test Redis arrête temporairement le primaire) :
 
-- $env:RUN_POSTGRES_INTEGRATION = "1"
-- $env:PGPASSWORD = "la valeur POSTGRES_PASSWORD de votre .env"
+```powershell
+$env:RUN_REDIS_FAILOVER_TEST = "1"
 
-- $env:RUN_RUSTFS_INTEGRATION = "1"
-- $env:RUSTFS_ENDPOINT = "http://127.0.0.1:9000"
-- $env:RUSTFS_ACCESS_KEY = "la valeur RUSTFS_ACCESS_KEY de votre .env"
-- $env:RUSTFS_SECRET_KEY = "la valeur RUSTFS_SECRET_KEY de votre .env"
+$env:RUN_POSTGRES_INTEGRATION = "1"
+$env:PGPASSWORD = "valeur de POSTGRES_PASSWORD dans .env"
+
+$env:RUN_RUSTFS_INTEGRATION = "1"
+$env:RUSTFS_ENDPOINT = "http://127.0.0.1:9000"
+$env:RUSTFS_ACCESS_KEY = "valeur de RUSTFS_ACCESS_KEY dans .env"
+$env:RUSTFS_SECRET_KEY = "valeur de RUSTFS_SECRET_KEY dans .env"
+```
 
 ### 7.2 Tests de haute disponibilité
 
-| Scénario | Résultat
+Exécution antérieure à la nouvelle mise en page des PDF et au QR code, qui ne modifient que le worker.
+
+| Scénario | Résultat |
 |---|---|
 | Redis Sentinel | PASS |
 | PostgreSQL Patroni | PASS |
