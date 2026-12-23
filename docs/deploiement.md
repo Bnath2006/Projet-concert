@@ -93,7 +93,7 @@ Le premier démarrage initialise le cluster etcd, Patroni/PostgreSQL, les instan
 
 | Service | Adresse depuis l'hôte | Exposition |
 |---|---|---|
-| Application web | `http://localhost:8080` | `127.0.0.1` par défaut |
+| Application web | `http://localhost:8080` | Publique : toutes les interfaces |
 | Documentation FastAPI | `http://localhost:8080/api/docs` | Transmise par le proxy frontend |
 | Grafana | `http://localhost:3001` | `127.0.0.1` par défaut |
 | Routeur PostgreSQL | `127.0.0.1:5432` | TCP local |
@@ -109,6 +109,22 @@ Les scripts SQL de `storage/postgres-cluster/` sont montés dans le conteneur Po
 Cette initialisation n'est pas un mécanisme de migration général à rejouer à chaque redémarrage. Avec un volume PostgreSQL déjà initialisé, les scripts d'initialisation ne sont normalement pas rejoués. L'API applique également la migration `004_api_request_keys.sql` à son démarrage.
 
 Ne pas supprimer les volumes pour « relancer les migrations » sans avoir sauvegardé les données et compris les conséquences : `docker compose down -v` détruit les volumes déclarés.
+
+### Créer un administrateur
+
+L'inscription crée toujours un compte `user`. Pour promouvoir un compte existant, ouvrir `psql` sur le primaire via le routeur :
+
+```bash
+docker compose exec postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres-router -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Puis exécuter :
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'adresse@example.com';
+```
+
+Se reconnecter ensuite : l'ancien jeton est refusé dès que le rôle change.
 
 ## 8. Mise à l'échelle
 
@@ -189,7 +205,7 @@ Avant une mise à disposition sur un réseau autre que la machine locale :
 2. vérifier les ports publiés et les règles de pare-feu ;
 3. placer les accès HTTP derrière un TLS correctement configuré ;
 4. protéger l'accès à Grafana et au stockage objet ;
-5. épingler les versions d'images, notamment les tags mobiles comme `rustfs/rustfs:latest` ;
+5. mettre à jour volontairement les versions épinglées (dépendances Python, RustFS 1.0.7 référencé par son empreinte) ;
 6. définir une politique de sauvegarde et une procédure de restauration ;
 7. répartir les composants critiques sur des hôtes distincts si la disponibilité doit résister à la perte d'une machine ;
 8. exécuter les tests de bascule avant toute mise en production.

@@ -2,8 +2,10 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from cache import RedisCache
+from routes.auth import is_admin_viewer
 from routes.common import (
     MAX_POSTGRES_BIGINT,
+    PUBLIC_EVENT_STATUS,
     get_cache,
     get_db,
     get_pagination,
@@ -24,8 +26,10 @@ async def get_tickets(
         ge=1,
         le=MAX_POSTGRES_BIGINT,
     ),
+    is_admin: bool = Depends(is_admin_viewer),
 ):
-    cache_key = f"tickets:list:{page}:{limit}:{event_id or ''}"
+    scope = "admin" if is_admin else "public"
+    cache_key = f"tickets:list:{scope}:{page}:{limit}:{event_id or ''}"
     cached = await cache.get(cache_key)
     if cached is not None:
         return cached
@@ -34,15 +38,19 @@ async def get_tickets(
 
     rows = await db.fetch(
         """
-        SELECT id, event_id, name, price, quantity_total, quantity_sold
-        FROM tickets
-        WHERE ($1::bigint IS NULL OR event_id = $1)
-        ORDER BY id ASC
+        SELECT t.id, t.event_id, t.name, t.price, t.quantity_total, t.quantity_sold
+        FROM tickets t
+        JOIN events e ON e.id = t.event_id
+        WHERE ($1::bigint IS NULL OR t.event_id = $1)
+          AND ($4::boolean OR e.status = $5)
+        ORDER BY t.id ASC
         LIMIT $2 OFFSET $3
         """,
         event_id,
         pagination["limit"],
         pagination["offset"],
+        is_admin,
+        PUBLIC_EVENT_STATUS,
     )
 
     result = [dict(row) for row in rows]
@@ -55,19 +63,24 @@ async def get_ticket(
     id: int = Path(ge=1, le=MAX_POSTGRES_BIGINT),
     db: asyncpg.Pool = Depends(get_db),
     cache: RedisCache = Depends(get_cache),
+    is_admin: bool = Depends(is_admin_viewer),
 ):
-    cache_key = f"tickets:detail:{id}"
+    scope = "admin" if is_admin else "public"
+    cache_key = f"tickets:detail:{scope}:{id}"
     cached = await cache.get(cache_key)
     if cached is not None:
         return cached
 
     row = await db.fetchrow(
         """
-        SELECT id, event_id, name, price, quantity_total, quantity_sold
-        FROM tickets
-        WHERE id = $1
+        SELECT t.id, t.event_id, t.name, t.price, t.quantity_total, t.quantity_sold
+        FROM tickets t
+        JOIN events e ON e.id = t.event_id
+        WHERE t.id = $1 AND ($2::boolean OR e.status = $3)
         """,
         id,
+        is_admin,
+        PUBLIC_EVENT_STATUS,
     )
 
     if row is None:

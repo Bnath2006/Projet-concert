@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 import database
 import db as worker_db
 from routes import orders
@@ -144,3 +146,51 @@ def test_order_retry_reuses_one_request_key_after_a_connection_reset(monkeypatch
     assert result == {"id": 41, "user_id": 10}
     assert len(request_ids) == 2
     assert request_ids[0] == request_ids[1]
+
+
+def test_nested_retries_do_not_multiply_attempts(monkeypatch):
+    async def no_sleep(_delay):
+        return None
+
+    class DownPool:
+        attempts = 0
+
+        async def acquire(self):
+            self.attempts += 1
+            raise ConnectionRefusedError("database down")
+
+    monkeypatch.setattr(database.asyncio, "sleep", no_sleep)
+    raw_pool = DownPool()
+    pool = database.RetryingPool(raw_pool)
+
+    async def transaction():
+        async with pool.acquire():
+            pass
+
+    with pytest.raises(ConnectionRefusedError):
+        asyncio.run(database.retry_database_operation(transaction))
+
+    assert raw_pool.attempts == database.RETRY_ATTEMPTS
+
+
+def test_retries_stop_before_the_proxy_timeout(monkeypatch):
+    clock = [0.0]
+
+    async def advance(delay):
+        clock[0] += delay
+
+    async def slow_failure():
+        clock[0] += 5
+        raise ConnectionRefusedError("database down")
+
+    monkeypatch.setattr(database.asyncio, "sleep", advance)
+    monkeypatch.setattr(database.time, "monotonic", lambda: clock[0])
+
+    async def run():
+        await database.retry_database_operation(slow_failure)
+
+    # La boucle asyncio utilise aussi time.monotonic : on pilote la coroutine à la main.
+    with pytest.raises(ConnectionRefusedError):
+        run().send(None)
+
+    assert clock[0] < 60

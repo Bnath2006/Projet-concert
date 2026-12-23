@@ -14,6 +14,7 @@ from database import retry_database_operation
 from routes.auth import AuthenticatedUser, get_current_user, require_admin
 from routes.common import (
     MAX_POSTGRES_BIGINT,
+    PUBLIC_EVENT_STATUS,
     get_cache,
     get_db,
     get_dispatcher,
@@ -61,11 +62,13 @@ async def _create_order_once(db, user_id, items, ticket_ids, request_id):
 
             locked_rows = await conn.fetch(
                 """
-                SELECT id, price, quantity_total, quantity_sold
-                FROM tickets
-                WHERE id = ANY($1::bigint[])
-                ORDER BY id
-                FOR UPDATE
+                SELECT t.id, t.price, t.quantity_total, t.quantity_sold,
+                       e.status AS event_status
+                FROM tickets t
+                JOIN events e ON e.id = t.event_id
+                WHERE t.id = ANY($1::bigint[])
+                ORDER BY t.id
+                FOR UPDATE OF t
                 """,
                 ticket_ids,
             )
@@ -83,6 +86,12 @@ async def _create_order_once(db, user_id, items, ticket_ids, request_id):
                     raise HTTPException(
                         status_code=404,
                         detail="Un ou plusieurs tickets sont introuvables",
+                    )
+
+                if ticket["event_status"] != PUBLIC_EVENT_STATUS:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Le ticket {item.ticket_id} n'est pas en vente",
                     )
 
                 remaining = ticket["quantity_total"] - ticket["quantity_sold"]

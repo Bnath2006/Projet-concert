@@ -23,7 +23,7 @@ La haute disponibilité décrite ici concerne les mécanismes présents dans `do
 
 Le service `frontend` est configuré avec deux réplicas. `frontend-nlb` distribue les requêtes vers les conteneurs frontend. Les requêtes `/api/` émises par le frontend passent ensuite par `api-nlb`, qui distribue les appels vers les instances FastAPI.
 
-Les deux configurations Nginx utilisent le résolveur DNS intégré à Docker (`127.0.0.11`) et la résolution dynamique des upstreams. Cela permet de suivre le remplacement d'une adresse IP de conteneur après une recréation ou une mise à l'échelle, sans conserver indéfiniment une ancienne adresse.
+`frontend-nlb` et `api-nlb` travaillent en TCP (couche 4) : si une instance refuse la connexion, ils essaient la suivante. Les deux configurations Nginx utilisent le résolveur DNS intégré à Docker (`127.0.0.11`) et la résolution dynamique des upstreams. Cela permet de suivre le remplacement d'une adresse IP de conteneur après une recréation ou une mise à l'échelle, sans conserver indéfiniment une ancienne adresse.
 
 Les services API et frontend déclarent des healthchecks. Une instance qui ne répond plus au contrôle de santé peut être marquée comme non saine par Docker. Il faut toutefois distinguer ce contrôle de santé du mécanisme de réparation : le healthcheck signale un état ; `restart: unless-stopped` et l'orchestrateur assurent le redémarrage du conteneur, tandis que Nginx répartit les connexions vers les upstreams disponibles.
 
@@ -56,7 +56,7 @@ La configuration ne déclare pas de `synchronous_mode` Patroni. La réplication 
 
 ### 4.4 Reprise des connexions applicatives
 
-L'API utilise un pool `asyncpg` avec un wrapper de reprise sur certaines erreurs transitoires. Les lectures SQL et l'acquisition d'une connexion sont réessayées. Les écritures SQL ne sont pas automatiquement rejouées par le wrapper générique, afin d'éviter de dupliquer une opération dont le résultat est devenu incertain après la coupure.
+L'API utilise un pool `asyncpg` avec un wrapper de reprise sur certaines erreurs transitoires. Les lectures SQL et l'acquisition d'une connexion sont réessayées. Les écritures SQL ne sont pas automatiquement rejouées par le wrapper générique, afin d'éviter de dupliquer une opération dont le résultat est devenu incertain après la coupure ; les routes concernées les rejouent explicitement, avec une clé `api_request_id`. Les réessais imbriqués ne se multiplient pas et s'arrêtent après 40 secondes, avant le délai de 60 secondes de Nginx.
 
 Le worker réessaie également les erreurs de connexion PostgreSQL transitoires. Une transaction interrompue doit néanmoins être considérée comme échouée ; l'application doit reprendre l'action au niveau métier lorsque son idempotence est établie.
 
@@ -88,7 +88,7 @@ Deux instances (`dispatcher-a` et `dispatcher-b`) exécutent le même programme.
 - scripts Lua qui vérifient l'identifiant du propriétaire avant de renouveler ou supprimer le verrou ;
 - passage en passif lorsqu'une instance perd le verrou ou ne peut plus le renouveler dans le délai prévu.
 
-Seul le dispatcher actif démarre les serveurs gRPC et TCP. Le passif ne fournit pas ces sockets ; le Nginx `nlb-dispatcher` essaie l'autre upstream lorsqu'une connexion échoue. À l'élection, le service réactive aussi sa file de jobs.
+Seul le dispatcher actif démarre les serveurs gRPC et TCP. Le passif ne fournit pas ces sockets ; le Nginx `nlb-dispatcher` essaie l'autre upstream lorsqu'une connexion échoue. Il résout les noms dynamiquement et peut donc redémarrer même si un dispatcher est arrêté. À l'élection, le service réactive aussi sa file de jobs.
 
 Si Redis devient inaccessible, un dispatcher qui ne peut plus confirmer son verrou doit s'abstenir de rester actif. Ce choix réduit le risque de deux producteurs/consommateurs actifs, mais implique une indisponibilité temporaire lorsque le service Redis est en cours de bascule.
 
@@ -104,7 +104,7 @@ Les workers utilisent Redis Streams et un groupe de consommateurs nommé `worker
 
 La reprise est conçue pour être rejouable : l'objet S3 possède une clé déterministe et la mise à jour de `pdf_path` est idempotente au niveau de la valeur. Il reste nécessaire de vérifier les cas où un worker termine le dépôt du PDF mais perd la connexion avant l'acquittement du job.
 
-En complément, l'API recherche toutes les 30 secondes les commandes payées sans PDF, par lots de 100. Cette boucle récupère les soumissions absentes. Elle ne remet pas automatiquement en file un job déjà déclaré définitivement en échec.
+En complément, l'API recherche toutes les 30 secondes les commandes payées sans PDF, par lots de 100. Cette boucle récupère les soumissions absentes et restaure un `pdf_path` perdu lorsque le job est déjà terminé. Elle ne remet pas automatiquement en file un job déjà déclaré définitivement en échec.
 
 ## 8. Stockage des billets
 

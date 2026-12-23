@@ -140,6 +140,7 @@ def test_event_list_uses_database_when_redis_is_unavailable():
             page=1,
             limit=50,
             status="published",
+            is_admin=False,
         )
     )
 
@@ -206,6 +207,7 @@ def test_event_list_and_detail_are_cached():
             page=1,
             limit=50,
             status="published",
+            is_admin=False,
         )
         second_list = await events.get_events(
             db=db,
@@ -213,9 +215,14 @@ def test_event_list_and_detail_are_cached():
             page=1,
             limit=50,
             status="published",
+            is_admin=False,
         )
-        first_detail = await events.get_event(id=8, db=db, cache=cache)
-        second_detail = await events.get_event(id=8, db=db, cache=cache)
+        first_detail = await events.get_event(
+            id=8, db=db, cache=cache, is_admin=False
+        )
+        second_detail = await events.get_event(
+            id=8, db=db, cache=cache, is_admin=False
+        )
         return first_list, second_list, first_detail, second_detail
 
     first_list, second_list, first_detail, second_detail = asyncio.run(exercise())
@@ -240,6 +247,7 @@ def test_ticket_list_and_detail_use_short_ttl():
             page=1,
             limit=50,
             event_id=8,
+            is_admin=False,
         )
         second_list = await tickets.get_tickets(
             db=db,
@@ -247,9 +255,14 @@ def test_ticket_list_and_detail_use_short_ttl():
             page=1,
             limit=50,
             event_id=8,
+            is_admin=False,
         )
-        first_detail = await tickets.get_ticket(id=5, db=db, cache=cache)
-        second_detail = await tickets.get_ticket(id=5, db=db, cache=cache)
+        first_detail = await tickets.get_ticket(
+            id=5, db=db, cache=cache, is_admin=False
+        )
+        second_detail = await tickets.get_ticket(
+            id=5, db=db, cache=cache, is_admin=False
+        )
         return first_list, second_list, first_detail, second_detail
 
     first_list, second_list, first_detail, second_detail = asyncio.run(exercise())
@@ -258,5 +271,5 @@ def test_ticket_list_and_detail_use_short_ttl():
     assert jsonable_encoder(first_detail) == second_detail
     assert db.ticket_list_calls == 1
     assert db.ticket_detail_calls == 1
-    assert redis.expirations["tickets:list:1:50:8"] == 5
-    assert redis.expirations["tickets:detail:5"] == 5
+    assert redis.expirations["tickets:list:public:1:50:8"] == 5
+    assert redis.expirations["tickets:detail:public:5"] == 5

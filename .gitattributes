@@ -1,0 +1,3 @@
+# Les scripts exécutés dans les conteneurs Linux doivent rester en LF,
+# même après un clone sous Windows avec core.autocrlf=true.
+*.sh text eol=lf

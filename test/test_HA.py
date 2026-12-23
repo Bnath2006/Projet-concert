@@ -10,7 +10,10 @@ Scénarios :
     2. PostgreSQL Patroni
     3. Dispatcher actif/passif
     4. RustFS (perte d'un nœud)
-    5. Rapport global PASS/FAIL
+    5. Perte d'une instance API
+    6. Mort d'un worker pendant un job
+    7. Redémarrage du NLB dispatcher avec un dispatcher arrêté
+    8. Rapport global PASS/FAIL
 """
 
 import argparse
@@ -623,6 +626,111 @@ print('Upload et téléchargement réussis')
 
 
 # --------------------------------------------------
+# API
+# --------------------------------------------------
+
+def test_api():
+
+    container = compose("ps", "-q", "api").split()[0]
+
+    code = """
+import urllib.request
+for _ in range(20):
+    with urllib.request.urlopen('http://api-nlb:8000/events/', timeout=10) as r:
+        assert r.status == 200
+print('OK')
+"""
+
+    command(["docker", "kill", container])
+
+    try:
+        # dispatcher-a n'est pas sur le réseau du NLB : on sonde depuis l'API restante
+        survivor = next(
+            c for c in compose("ps", "-q", "api").split() if c != container
+        )
+        command(["docker", "exec", survivor, "python", "-c", code], timeout=60)
+        return "une API arrêtée; 20 requêtes sur 20 servies via api-nlb"
+
+    finally:
+        command(["docker", "start", container])
+
+
+# --------------------------------------------------
+# WORKER
+# --------------------------------------------------
+
+def test_worker():
+
+    # Un faux worker prend le job puis ne donne plus signe de vie. Les vrais
+    # workers sont arrêtés pendant ce temps pour qu'il soit sûr de l'obtenir.
+    stop("worker")
+
+    try:
+        order_id = new_order_id()
+        job_id = submit_job(order_id)
+
+        code = f"""
+import json, socket
+while True:
+    s = socket.create_connection(('nlb-dispatcher', 50052), timeout=5)
+    s.settimeout(15)
+    s.sendall(b'{{"op":"pull","worker_id":"ha-mort","wait_seconds":5}}\\n')
+    job = json.loads(s.makefile('rb').readline())
+    assert job.get('has_job'), job
+    if job['job_id'] == {job_id!r}:
+        break
+print('PRIS')
+"""
+        container_python("dispatcher-a", code, timeout=60)
+
+    finally:
+        start("worker")
+
+    status_code = f"""
+import grpc, dispatcher_pb2, dispatcher_pb2_grpc
+with grpc.insecure_channel('nlb-dispatcher:50051') as channel:
+    job = dispatcher_pb2_grpc.DispatcherServiceStub(channel).GetJobStatus(
+        dispatcher_pb2.GetJobStatusRequest(job_id={job_id!r}), timeout=5)
+print(job.attempt, job.worker_id)
+"""
+
+    def taken_over():
+        attempt, worker = container_python("api", status_code).splitlines()[-1].split()
+        return int(attempt) == 2 and worker != "ha-mort"
+
+    wait_until("reprise du job par un autre worker", taken_over, timeout=90)
+
+    return f"job {job_id} repris par un autre worker (tentative 2)"
+
+
+# --------------------------------------------------
+# NLB DISPATCHER
+# --------------------------------------------------
+
+def test_dispatcher_nlb():
+
+    stop("dispatcher-a")
+
+    try:
+        wait_until(
+            "dispatcher-b actif",
+            lambda: dispatcher_ping("dispatcher-b"),
+            timeout=45,
+        )
+        compose("restart", "nlb-dispatcher")
+        order_id = new_order_id()
+        wait_until(
+            "soumission d'un job après redémarrage du NLB",
+            lambda: bool(submit_job(order_id)),
+            timeout=45,
+        )
+        return "NLB redémarré avec dispatcher-a arrêté; job soumis"
+
+    finally:
+        start("dispatcher-a")
+
+
+# --------------------------------------------------
 # NETTOYAGE
 # --------------------------------------------------
 
@@ -691,7 +799,10 @@ def main():
     parser.add_argument(
         "--skip",
         action="append",
-        choices=("redis", "postgres", "dispatcher", "rustfs"),
+        choices=(
+            "redis", "postgres", "dispatcher", "rustfs",
+            "api", "worker", "nlb",
+        ),
         default=[],
     )
 
@@ -708,7 +819,7 @@ def main():
         print("docker-compose.yaml introuvable")
         return 2
 
-    compose("up", "-d", timeout=120)
+    compose("up", "-d", timeout=300)
 
     scenarios = [
         (
@@ -731,6 +842,9 @@ def main():
             "rustfs",
             test_rustfs,
         ),
+        ("Perte d'une API", "api", test_api),
+        ("Mort d'un worker", "worker", test_worker),
+        ("NLB dispatcher", "nlb", test_dispatcher_nlb),
     ]
 
     try:

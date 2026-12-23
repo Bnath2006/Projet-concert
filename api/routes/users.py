@@ -16,19 +16,19 @@ from routes.auth import (
     create_access_token,
     require_admin,
 )
-from routes.common import get_db, get_pagination
+from routes.common import Text, get_db, get_pagination
 
 router = APIRouter()
 
 
 class Registration(BaseModel):
-    name: str = Field(min_length=1, max_length=150, pattern=r"\S")
-    email: str = Field(min_length=1, max_length=255)
+    name: Text = Field(min_length=1, max_length=150, pattern=r"\S")
+    email: Text = Field(min_length=1, max_length=255)
     password: str = Field(min_length=8, max_length=128)
 
 
 class Credentials(BaseModel):
-    email: str = Field(min_length=1, max_length=255)
+    email: Text = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=128)
 
 

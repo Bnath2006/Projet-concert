@@ -56,3 +56,25 @@ def test_generated_pdf_starts_with_order_summary_and_keeps_each_ticket():
     assert b"42-1-1" in content
     assert b"42-1-2" in content
     assert b"42-2-1" in content
+
+
+def test_french_typography_is_not_replaced_by_question_marks():
+    pdf = generate_pdf(
+        {
+            "id": 1,
+            "lines": [
+                {
+                    "line_id": 1,
+                    "quantity": 1,
+                    "unit_price": 20.0,
+                    "ticket_name": "Fosse",
+                    "event_name": "L’œuvre",
+                    "location": "Paris",
+                    "event_date": datetime(2030, 1, 1, tzinfo=timezone.utc),
+                }
+            ],
+        }
+    )
+
+    assert "L’œuvre — Fosse x 1".encode("cp1252") in _pdf_content(pdf)
+    assert b"/WinAnsiEncoding" in pdf

@@ -53,6 +53,9 @@ postgresql:
     rewind:
       username: postgres
       password: postgres
+  # Checkpoint immédiat : sinon la première copie du réplica peut attendre plusieurs minutes.
+  basebackup:
+    - checkpoint: fast
   parameters:
     hot_standby: "on"
     max_replication_slots: 10

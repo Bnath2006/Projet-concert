@@ -48,10 +48,9 @@ def unauthorized() -> HTTPException:
     )
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db=Depends(get_db),
-) -> AuthenticatedUser:
+def _decode_token(
+    credentials: HTTPAuthorizationCredentials | None,
+) -> tuple[int, str]:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise unauthorized()
 
@@ -68,7 +67,14 @@ async def get_current_user(
             raise unauthorized()
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
         raise unauthorized() from None
+    return user_id, role
 
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db=Depends(get_db),
+) -> AuthenticatedUser:
+    user_id, role = _decode_token(credentials)
     row = await db.fetchrow(
         "SELECT id, role FROM users WHERE id = $1",
         user_id,
@@ -77,6 +83,20 @@ async def get_current_user(
         raise unauthorized()
 
     return AuthenticatedUser(id=row["id"], role=row["role"])
+
+
+async def is_admin_viewer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db=Depends(get_db),
+) -> bool:
+    """Routes publiques : un jeton absent ou expiré vaut visiteur anonyme."""
+    try:
+        if _decode_token(credentials)[1] != "admin":
+            return False
+        await get_current_user(credentials, db)
+    except HTTPException:
+        return False
+    return True
 
 
 async def require_admin(

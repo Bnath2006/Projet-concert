@@ -13,9 +13,9 @@ Cette architecture sépare le traitement synchrone des requêtes utilisateurs du
 | Composant | Rôle | Implémentation observée |
 |---|---|---|
 | `frontend` | Interface présentée au navigateur | HTML, CSS, JavaScript servis par Nginx ; 2 réplicas configurés |
-| `frontend-nlb` | Point d'entrée HTTP et équilibrage vers le frontend | Nginx, port hôte `8080` par défaut |
+| `frontend-nlb` | NLB public : point d'entrée et équilibrage vers le frontend | Nginx `stream` (TCP, couche 4), port hôte `8080` par défaut |
 | `api` | Authentification, événements, billets et commandes | FastAPI/Uvicorn ; 2 réplicas configurés ; cache partagé via Redis Sentinel |
-| `api-nlb` | Répartition des requêtes vers l'API | Nginx, réseau interne |
+| `api-nlb` | NLB privé : répartition des connexions vers l'API | Nginx `stream` (TCP, couche 4), réseau interne |
 | `postgres-router` | Dirige les connexions SQL vers le primaire Patroni | HAProxy en mode TCP, port `5432` |
 | `postgres` et `postgres-replica` | Stockage relationnel et réplication | PostgreSQL 17 piloté par Patroni |
 | `etcd-1`, `etcd-2`, `etcd-3` | DCS utilisé par Patroni | Cluster etcd à 3 membres |
@@ -73,8 +73,7 @@ flowchart TB
     RS --> N4[RustFS 4]
     M[Prometheus] --> G[Grafana]
     C[cAdvisor] --> M
-    D1 --> MX[dispatcher-metrics]
-    D2 --> MX
+    R -->|profondeur de la file| MX[dispatcher-metrics]
     MX --> M
 ```
 
@@ -87,7 +86,7 @@ Le schéma représente les relations logiques. Il ne signifie pas que chaque ser
 1. Le navigateur charge les ressources statiques auprès de `frontend-nlb`.
 2. Le frontend appelle les routes `/api/`.
 3. Nginx dans chaque conteneur frontend transmet ces requêtes à `api-nlb`.
-4. `api-nlb` distribue les requêtes vers les instances FastAPI.
+4. `api-nlb` distribue les connexions TCP vers les instances FastAPI.
 5. Pour les événements et les billets, l'API consulte le cache Redis partagé, dont le primaire est découvert via Sentinel. En cas d'absence ou d'indisponibilité du cache, elle lit PostgreSQL via `postgres-router` et met en cache le résultat.
 
 Les routes principales sont regroupées sous `/events`, `/tickets`, `/users` et `/orders`. L'application utilise une navigation côté client fondée sur les fragments d'URL.
@@ -115,7 +114,7 @@ Un worker :
 1. récupère un job et démarre un heartbeat périodique ;
 2. lit les lignes de commande et les informations du concert depuis PostgreSQL ;
 3. vérifie que la commande est à l'état `paid` ;
-4. génère un PDF, avec une page par billet ;
+4. génère un PDF : une page récapitulative, puis une page par billet ;
 5. dépose le fichier dans le bucket `tickets` de RustFS ;
 6. enregistre la clé de l'objet dans `commandes.pdf_path` ;
 7. signale la réussite au dispatcher afin que le message soit acquitté.
@@ -126,13 +125,13 @@ La clé S3 est déterministe : `tickets/order_<id_commande>.pdf`. Rejouer le tra
 
 Chaque instance API démarre une tâche de reprise. Toutes les 30 secondes, elle recherche par lots de 100 les commandes `paid` sans `pdf_path` et soumet leur identifiant au dispatcher. La soumission Redis est atomique et dédupliquée par identifiant de commande.
 
-Ce mécanisme répare une demande qui n'aurait pas été transmise au dispatcher. Il ne réinitialise pas automatiquement un job qui a atteint l'état terminal `failed`.
+Ce mécanisme répare une demande qui n'aurait pas été transmise au dispatcher. Si le job est déjà terminé mais que `pdf_path` manque (écriture perdue lors d'une bascule PostgreSQL), le lien est restauré depuis Redis. Il ne réinitialise pas automatiquement un job qui a atteint l'état terminal `failed`.
 
 ## 5. Communications et ports
 
 | Flux | Port | Usage |
 |---|---:|---|
-| Navigateur vers frontend | `8080` sur l'hôte | HTTP, lié à `127.0.0.1` par défaut |
+| Navigateur vers frontend | `8080` sur l'hôte | HTTP, point d'entrée public (toutes les interfaces) |
 | API interne | `8000` | HTTP entre Nginx et FastAPI |
 | API vers dispatcher | `50051` | gRPC, via `nlb-dispatcher` |
 | Worker vers dispatcher | `50052` | TCP/JSON, via `nlb-dispatcher` |
@@ -167,7 +166,9 @@ Le cloisonnement est logique et repose sur les réseaux Docker. Il ne remplace p
 - **Traitement asynchrone :** la génération PDF est séparée du chemin de réponse HTTP et peut être reprise par un autre worker.
 - **Transaction sur le stock :** la commande, ses lignes et la mise à jour des quantités vendues sont cohérentes au niveau transactionnel.
 - **Déduplication :** les requêtes de création utilisent des identifiants de reprise en base ; les jobs sont dédupliqués par commande dans Redis ; le nom de l'objet PDF est déterministe.
-- **Découverte dynamique :** les Nginx applicatifs utilisent le DNS Docker et un rafraîchissement périodique des adresses des services.
+- **NLB en couche 4 :** les trois NLB répartissent des connexions TCP sans lire le HTTP. Le routage `/api/` (couche 7) est fait par le Nginx du frontend.
+- **Visibilité :** seuls les événements `published` sont publics et en vente ; les autres sont réservés aux administrateurs.
+- **Découverte dynamique :** les Nginx utilisent le DNS Docker et un rafraîchissement périodique des adresses des services.
 - **Pas de paiement réel :** le statut de paiement correspond à une simulation de l'application.
 - **Pas de déploiement multi-hôte fourni :** la topologie Compose ne distribue pas automatiquement les services entre plusieurs machines.
 - **Réplication PostgreSQL asynchrone :** la configuration fournie n'active pas explicitement un mode de réplication synchrone ; une bascule ne constitue donc pas une garantie de perte de données nulle.

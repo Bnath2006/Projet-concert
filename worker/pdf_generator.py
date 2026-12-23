@@ -6,14 +6,18 @@ from fpdf import FPDF
 PARIS = ZoneInfo("Europe/Paris")
 
 
+ENCODING = "cp1252"   # latin-1 + les caractères œ, ’, —, €...
+
+
 def _safe(text) -> str:
-    """Les polices de base de FPDF sont en latin-1 : on remplace le reste par '?'."""
-    return str(text).encode("latin-1", "replace").decode("latin-1")
+    """Hors cp1252 (emoji, cyrillique...), les polices de base affichent '?'."""
+    return str(text).encode(ENCODING, "replace").decode(ENCODING)
 
 
 def generate_pdf(order: dict) -> bytes:
     """Une page récapitulative, puis une page par billet."""
     pdf = FPDF()
+    pdf.core_fonts_encoding = ENCODING
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 18)
     pdf.cell(

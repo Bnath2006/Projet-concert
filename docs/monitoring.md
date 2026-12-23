@@ -89,7 +89,7 @@ docker compose exec prometheus wget -qO- http://dispatcher-metrics:9100/metrics
 
 ## 6. cAdvisor et mesures des conteneurs
 
-cAdvisor reçoit des montages en lecture seule sur les informations système et les données Docker. La configuration désactive explicitement les collecteurs disque et disque I/O (`--disable_metrics=disk,diskIO`). Le commentaire de configuration indique que le socket containerd n'est pas exposé de manière compatible dans l'environnement Docker Desktop concerné.
+cAdvisor reçoit des montages en lecture seule sur les informations système et les données Docker. La configuration désactive explicitement les collecteurs disque et disque I/O (`--disable_metrics=disk,diskIO`).
 
 Les métriques CPU, mémoire, noms des conteneurs et labels Compose restent disponibles. Il ne faut donc pas utiliser ce tableau de bord pour conclure à l'état de santé des disques ou à leur latence : ces indicateurs ne sont pas collectés par cette configuration.
 

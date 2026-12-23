@@ -16,7 +16,7 @@ x-sentinel: &sentinel
     retries: 5
 
 x-rustfs-node: &rustfs-node
-  image: rustfs/rustfs:latest
+  image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c  # v1.0.7
   restart: unless-stopped
   environment:
     RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-concertadmin}
@@ -79,6 +79,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 60s
+    stop_grace_period: 30s
     networks:
       - postgres-ha-network
 
@@ -127,6 +129,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 60s
+    stop_grace_period: 30s
     networks:
       - postgres-ha-network
 
@@ -404,7 +408,7 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     volumes:
-      - ./api/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./api/nginx-lb.conf:/etc/nginx/nginx.conf:ro
     expose:
       - "8000"
     depends_on:
@@ -448,9 +452,9 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${FRONTEND_PORT:-8080}:80"
     volumes:
-      - ./frontend/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/nginx-lb.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       frontend:
         condition: service_healthy
@@ -464,7 +468,7 @@ services:
       - frontend-net
 
   nlb-dispatcher:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     restart: unless-stopped
     volumes:
       - ./dispatcher/config/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -493,6 +497,7 @@ services:
     build: ./dispatcher
     restart: unless-stopped
     command: ["python", "/app/src/metrics_exporter.py"]
+    stop_signal: SIGINT
     environment:
       REDIS_SENTINELS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
       REDIS_MASTER_NAME: concert-master
@@ -579,7 +584,7 @@ services:
       - monitoring-network
 
   rustfs:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
       - "127.0.0.1:${RUSTFS_PORT:-9000}:9000"
@@ -626,7 +631,7 @@ services:
 
   rustfs-legacy:
     profiles: ["rustfs-migration"]
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c  # v1.0.7
     restart: unless-stopped
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-concertadmin}
@@ -645,6 +650,8 @@ services:
     build:
       context: ./worker
     restart: unless-stopped
+    # Laisse finir le long polling (10 s) ou le job en cours avant le SIGKILL.
+    stop_grace_period: 30s
     deploy:
       replicas: 3
     environment:

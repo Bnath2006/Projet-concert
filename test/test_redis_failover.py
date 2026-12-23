@@ -128,6 +128,8 @@ def _compose(*args: str, check: bool = True, timeout: float = 30):
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
     )
     if check and result.returncode:

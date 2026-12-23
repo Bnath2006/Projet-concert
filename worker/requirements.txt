@@ -1,4 +1,4 @@
-boto3
-fpdf2
-psycopg2-binary
-tzdata
+boto3==1.44.15
+fpdf2==2.9.0
+psycopg2-binary==2.9.13
+tzdata==2026.6

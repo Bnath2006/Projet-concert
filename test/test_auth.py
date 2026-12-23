@@ -76,6 +76,7 @@ class FakeConnection:
                 "price": Decimal("12.50"),
                 "quantity_total": 10,
                 "quantity_sold": 0,
+                "event_status": "published",
             }]
         return []
 

@@ -395,9 +395,10 @@ async function renderCheckout() {
       <p class="summary-note">Cette action envoie la commande et réserve le stock, mais ne constitue pas un paiement.</p>
     </section>`, 'narrow-shell');
   root.querySelector('#submit-order').addEventListener('click', async (event) => {
+    const button = event.currentTarget; // devient null après un await
     if (!confirm('Confirmer l’envoi de cette commande ? Le stock sera mis à jour. Aucun paiement ne sera effectué.')) return;
-    event.currentTarget.disabled = true;
-    event.currentTarget.textContent = 'Envoi en cours…';
+    button.disabled = true;
+    button.textContent = 'Envoi en cours…';
     document.querySelector('#checkout-error').innerHTML = '';
     try {
       const order = await request('/orders/', {
@@ -411,8 +412,8 @@ async function renderCheckout() {
       location.hash = `#/commandes/${encodeURIComponent(order.id)}`;
     } catch (error) {
       document.querySelector('#checkout-error').innerHTML = errorNotice(error.message);
-      event.currentTarget.disabled = false;
-      event.currentTarget.textContent = 'Confirmer et envoyer la commande';
+      button.disabled = false;
+      button.textContent = 'Confirmer et envoyer la commande';
     }
   });
 }

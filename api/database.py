@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from typing import Any
 
 import asyncpg
@@ -10,7 +12,12 @@ logger = logging.getLogger(__name__)
 RETRY_ATTEMPTS = 20
 RETRY_BASE_DELAY_SECONDS = 0.5
 RETRY_MAX_DELAY_SECONDS = 2
+# Sous le délai de 60 s de Nginx : le client connaît le résultat avant de se voir répondre 504.
+RETRY_MAX_DURATION_SECONDS = 40
 TRANSIENT_SQLSTATES = {"57P01", "57P02", "57P03", "25006"}
+
+# Vrai pendant une opération déjà réessayée : les appels imbriqués ne réessaient pas eux-mêmes.
+_retrying: ContextVar[bool] = ContextVar("database_retrying", default=False)
 
 
 def is_transient_database_error(error: Exception) -> bool:
@@ -41,14 +48,23 @@ async def retry_database_operation(
     if attempts < 1:
         raise ValueError("attempts must be at least one")
 
+    if _retrying.get():
+        return await operation()
+
+    deadline = time.monotonic() + RETRY_MAX_DURATION_SECONDS
     for attempt in range(1, attempts + 1):
+        token = _retrying.set(True)
         try:
             return await operation()
         except Exception as error:
-            if attempt == attempts or not is_transient_database_error(error):
+            delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
+            if (
+                attempt == attempts
+                or not is_transient_database_error(error)
+                or time.monotonic() + delay >= deadline
+            ):
                 raise
 
-            delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
             logger.warning(
                 "PostgreSQL indisponible (%s), nouvel essai %s/%s dans %.1f s",
                 error,
@@ -56,7 +72,9 @@ async def retry_database_operation(
                 attempts,
                 delay,
             )
-            await asyncio.sleep(delay)
+        finally:
+            _retrying.reset(token)
+        await asyncio.sleep(delay)
 
 
 def _is_read_query(query: str) -> bool:

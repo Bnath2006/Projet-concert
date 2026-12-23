@@ -13,7 +13,8 @@ Le dépôt contient l'interface web, l'API, les services de traitement et l'infr
 - Panier et création de commandes.
 - Simulation de l'étape de paiement : aucune transaction bancaire réelle n'est effectuée.
 - Génération asynchrone des billets PDF et téléchargement depuis la page de commande.
-- Opérations de gestion réservées aux comptes administrateurs.
+- Opérations de gestion réservées aux comptes administrateurs (voir [Créer un administrateur](docs/deploiement.md#créer-un-administrateur)).
+- Les événements non publiés (`draft`, etc.) ne sont visibles que des administrateurs, et leurs billets ne sont pas en vente.
 
 ## Technologies principales
 
@@ -77,7 +78,7 @@ Le premier lancement peut être plus long que les suivants : PostgreSQL, etcd, R
 | Documentation interactive de l'API | http://localhost:8080/api/docs |
 | Grafana | http://localhost:3001 |
 
-Grafana utilise `GRAFANA_ADMIN_USER` (valeur par défaut : `admin`) et `GRAFANA_ADMIN_PASSWORD`. Les ports publiés par défaut sont liés à `127.0.0.1` : ils ne sont pas destinés à exposer directement les services sur un réseau externe.
+Grafana utilise `GRAFANA_ADMIN_USER` (valeur par défaut : `admin`) et `GRAFANA_ADMIN_PASSWORD`. Seule l'application est publique : le port `8080` (variable `FRONTEND_PORT`) écoute sur toutes les interfaces. Les autres ports publiés (Grafana, PostgreSQL, Redis, RustFS) sont liés à `127.0.0.1`.
 
 ## Organisation du dépôt
 
